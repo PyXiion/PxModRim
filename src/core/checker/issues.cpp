@@ -58,8 +58,8 @@ bool IncompatibilityIssueChecker::shouldCheck(const AboutXmlMod& mod,
                                               const CheckContext& ctx) const {
   const PackageId& pid = mod.packageId;
   return !mod.aboutRules.incompatibleWith.empty() ||
-         !ctx.graph.edgesOfType(pid, EdgeType::kIncompatibility).isEmpty() ||
-         !ctx.graph.incomingOfType(pid, EdgeType::kIncompatibility).isEmpty();
+         !ctx.graph.edgesOfType(pid, EdgeType::kIncompatibility).empty() ||
+         !ctx.graph.incomingOfType(pid, EdgeType::kIncompatibility).empty();
 }
 
 QList<ModIssue> IncompatibilityIssueChecker::check(
@@ -109,8 +109,8 @@ QList<ModIssue> IncompatibilityIssueChecker::check(
 bool LoadOrderIssueChecker::shouldCheck(const AboutXmlMod& mod,
                                         const CheckContext& ctx) const {
   const PackageId& pid = mod.packageId;
-  return !ctx.graph.edgesOfType(pid, EdgeType::kLoadBefore).isEmpty() ||
-         !ctx.graph.edgesOfType(pid, EdgeType::kLoadAfter).isEmpty();
+  return !ctx.graph.edgesOfType(pid, EdgeType::kLoadBefore).empty() ||
+         !ctx.graph.edgesOfType(pid, EdgeType::kLoadAfter).empty();
 }
 
 std::optional<QSet<PackageId>> LoadOrderIssueChecker::affectedByMoves(

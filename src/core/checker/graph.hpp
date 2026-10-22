@@ -3,9 +3,9 @@
 #include <QHash>
 #include <QList>
 #include <QSet>
-#include <array>
 #include <cstdint>
 #include <optional>
+#include <span>
 
 #include "core/checker/models.hpp"
 #include "core/models/metadata/structures.hpp"
@@ -21,8 +21,6 @@ enum class EdgeType : std::uint8_t {
   kIncompatibility,
   kAlternative,
 };
-
-inline constexpr std::size_t kEdgeTypeCount = 5;
 
 enum class EdgeOrigin : std::uint8_t {
   kAboutXml,
@@ -51,13 +49,14 @@ class ConstraintGraph {
 
   const QSet<PackageId>& nodes() const noexcept { return m_nodes; }
 
-  // Union over all edge types. Returned by value: Qt containers are implicitly
-  // shared.
-  QSet<ConstraintEdge> outgoing(const PackageId& pid) const;
-  QSet<ConstraintEdge> incoming(const PackageId& pid) const;
-  QSet<ConstraintEdge> edgesOfType(const PackageId& pid, EdgeType type) const;
-  QSet<ConstraintEdge> incomingOfType(const PackageId& pid,
-                                      EdgeType type) const;
+  // Non-owning views; rebuilding the graph invalidates all returned ranges.
+  // Reordering leaves adjacency unchanged, including in copied snapshots.
+  std::span<const ConstraintEdge> outgoing(const PackageId& pid) const;
+  std::span<const ConstraintEdge> incoming(const PackageId& pid) const;
+  std::span<const ConstraintEdge> edgesOfType(const PackageId& pid,
+                                              EdgeType type) const;
+  std::span<const ConstraintEdge> incomingOfType(const PackageId& pid,
+                                                 EdgeType type) const;
 
   const QHash<PackageId, int>& pidToIndex() const noexcept {
     return m_pidToIndex;
@@ -78,8 +77,6 @@ class ConstraintGraph {
   QList<QList<PackageId>> findCycles();
 
  private:
-  using EdgesByType = std::array<QSet<ConstraintEdge>, kEdgeTypeCount>;
-
   template <typename Targets>
   void addEdges(const PackageId& source, const Targets& targets, EdgeType type,
                 EdgeOrigin origin, const Alternatives& alternatives);
@@ -90,8 +87,8 @@ class ConstraintGraph {
   void rebuildIndex();
   QList<QList<PackageId>> findCycleComponents() const;
 
-  QHash<PackageId, EdgesByType> m_outgoing;
-  QHash<PackageId, EdgesByType> m_incoming;
+  QHash<PackageId, QList<ConstraintEdge>> m_outgoing;
+  QHash<PackageId, QList<ConstraintEdge>> m_incoming;
   QSet<PackageId> m_nodes;
   QHash<PackageId, int> m_pidToIndex;
   QList<PackageId> m_orderedPids;

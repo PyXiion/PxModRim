@@ -74,7 +74,7 @@ TEST_CASE("ConstraintGraph dependency edge") {
   auto edges =
       g.edgesOfType(PackageId(QStringLiteral("mod.a")), EdgeType::kDependency);
   REQUIRE(edges.size() == 1);
-  const ConstraintEdge edge = *edges.cbegin();
+  const ConstraintEdge edge = *edges.begin();
   CHECK(edge.source == PackageId(QStringLiteral("mod.a")));
   CHECK(edge.target == PackageId(QStringLiteral("mod.b")));
   CHECK(edge.type == EdgeType::kDependency);
@@ -168,12 +168,12 @@ TEST_CASE("ConstraintGraph resolves alternatives per dependency declaration") {
   g.build(mods, mods.keys(), graphSettings);
   const auto aEdges = g.edgesOfType(aPid, EdgeType::kDependency);
   REQUIRE(aEdges.size() == 1);
-  CHECK(aEdges.cbegin()->target == aTarget);
-  CHECK(aEdges.cbegin()->origin == EdgeOrigin::kAboutXml);
+  CHECK(aEdges.begin()->target == aTarget);
+  CHECK(aEdges.begin()->origin == EdgeOrigin::kAboutXml);
   const auto bEdges = g.edgesOfType(bPid, EdgeType::kDependency);
   REQUIRE(bEdges.size() == 1);
-  CHECK(bEdges.cbegin()->target == bTarget);
-  CHECK(bEdges.cbegin()->origin == EdgeOrigin::kAboutXml);
+  CHECK(bEdges.begin()->target == bTarget);
+  CHECK(bEdges.begin()->origin == EdgeOrigin::kAboutXml);
 }
 
 TEST_CASE("ConstraintGraph retains alternative resolution for load rules") {
@@ -201,12 +201,12 @@ TEST_CASE("ConstraintGraph retains alternative resolution for load rules") {
   g.build(mods, mods.keys(), graphSettings, &communityRules);
   const auto aboutEdges = g.edgesOfType(consumerPid, EdgeType::kLoadAfter);
   REQUIRE(aboutEdges.size() == 1);
-  CHECK(aboutEdges.cbegin()->target == alternativePid);
-  CHECK(aboutEdges.cbegin()->origin == EdgeOrigin::kAboutXml);
+  CHECK(aboutEdges.begin()->target == alternativePid);
+  CHECK(aboutEdges.begin()->origin == EdgeOrigin::kAboutXml);
   const auto communityEdges = g.edgesOfType(consumerPid, EdgeType::kLoadBefore);
   REQUIRE(communityEdges.size() == 1);
-  CHECK(communityEdges.cbegin()->target == alternativePid);
-  CHECK(communityEdges.cbegin()->origin == EdgeOrigin::kCommunityRules);
+  CHECK(communityEdges.begin()->target == alternativePid);
+  CHECK(communityEdges.begin()->origin == EdgeOrigin::kCommunityRules);
 }
 
 TEST_CASE("ConstraintGraph incompatibility edge") {
@@ -226,7 +226,7 @@ TEST_CASE("ConstraintGraph incompatibility edge") {
   auto edges = g.edgesOfType(PackageId(QStringLiteral("mod.a")),
                              EdgeType::kIncompatibility);
   REQUIRE(edges.size() == 1);
-  CHECK(edges.cbegin()->target == PackageId(QStringLiteral("mod.b")));
+  CHECK(edges.begin()->target == PackageId(QStringLiteral("mod.b")));
 }
 
 TEST_CASE("ConstraintGraph load after edge") {
@@ -246,7 +246,7 @@ TEST_CASE("ConstraintGraph load after edge") {
   auto edges =
       g.edgesOfType(PackageId(QStringLiteral("mod.a")), EdgeType::kLoadAfter);
   REQUIRE(edges.size() == 1);
-  CHECK(edges.cbegin()->target == PackageId(QStringLiteral("mod.b")));
+  CHECK(edges.begin()->target == PackageId(QStringLiteral("mod.b")));
 }
 
 TEST_CASE("ConstraintGraph load before edge") {
@@ -266,7 +266,7 @@ TEST_CASE("ConstraintGraph load before edge") {
   auto edges =
       g.edgesOfType(PackageId(QStringLiteral("mod.a")), EdgeType::kLoadBefore);
   REQUIRE(edges.size() == 1);
-  CHECK(edges.cbegin()->target == PackageId(QStringLiteral("mod.b")));
+  CHECK(edges.begin()->target == PackageId(QStringLiteral("mod.b")));
 }
 
 TEST_CASE("ConstraintGraph incoming") {
@@ -285,7 +285,7 @@ TEST_CASE("ConstraintGraph incoming") {
 
   auto inc = g.incoming(PackageId(QStringLiteral("mod.b")));
   REQUIRE(inc.size() == 1);
-  CHECK(inc.cbegin()->source == PackageId(QStringLiteral("mod.a")));
+  CHECK(inc.begin()->source == PackageId(QStringLiteral("mod.a")));
 }
 
 TEST_CASE("ConstraintGraph update order") {
@@ -402,4 +402,123 @@ TEST_CASE("ConstraintGraph cycle detection handles long chain") {
   ConstraintGraph g;
   g.build(mods, nodes, settings());
   CHECK(g.findCycles().isEmpty());
+}
+
+TEST_CASE(
+    "ConstraintGraph coalesces declarations without losing edge origins") {
+  auto a = makeMod(QStringLiteral("mod.a"));
+  const PackageId aPid = a->packageId;
+  const PackageId external(QStringLiteral("mod.external"));
+  DependencyMod dependency;
+  dependency.packageId = external;
+  dependency.alternativePackageIds.add(QStringLiteral("mod.alternative"));
+  a->aboutRules.dependencies.append(dependency);
+  a->aboutRules.dependencies.append(dependency);
+  a->aboutRules.loadAfter.add(external);
+  a->aboutRules.loadBefore.add(external);
+  a->aboutRules.incompatibleWith.add(external);
+  sort::CommunityRule rule;
+  rule.loadAfter.add(external);
+  sort::CommunityRules communityRules{{aPid, rule}};
+  auto graphSettings = settings();
+  graphSettings.use_community_rules = true;
+  ConstraintGraph g;
+  g.build({{aPid, a}}, {aPid}, graphSettings, &communityRules);
+
+  const QSet<ConstraintEdge> expected{
+      {aPid, external, EdgeType::kDependency, EdgeOrigin::kAboutXml},
+      {aPid, external, EdgeType::kLoadAfter, EdgeOrigin::kAboutXml},
+      {aPid, external, EdgeType::kLoadAfter, EdgeOrigin::kCommunityRules},
+      {aPid, external, EdgeType::kLoadBefore, EdgeOrigin::kAboutXml},
+      {aPid, external, EdgeType::kIncompatibility, EdgeOrigin::kAboutXml},
+      {aPid, PackageId(QStringLiteral("mod.alternative")),
+       EdgeType::kAlternative, EdgeOrigin::kAboutXml},
+  };
+  const auto outgoing = g.outgoing(aPid);
+  CHECK(outgoing.size() == static_cast<std::size_t>(expected.size()));
+  CHECK(QSet<ConstraintEdge>(outgoing.begin(), outgoing.end()) == expected);
+  CHECK(g.nodes().contains(external));
+  CHECK(g.nodes().contains(PackageId(QStringLiteral("mod.alternative"))));
+  CHECK(g.incoming(aPid).empty());
+  CHECK(g.outgoing(external).empty());
+
+  for (const PackageId& pid : g.nodes()) {
+    QSet<ConstraintEdge> expectedIncoming;
+    for (const ConstraintEdge& edge : expected) {
+      if (edge.target == pid) {
+        expectedIncoming.insert(edge);
+      }
+    }
+    const auto incoming = g.incoming(pid);
+    CHECK(incoming.size() == static_cast<std::size_t>(expectedIncoming.size()));
+    CHECK(QSet<ConstraintEdge>(incoming.begin(), incoming.end()) ==
+          expectedIncoming);
+    for (const EdgeType type :
+         {EdgeType::kDependency, EdgeType::kLoadAfter, EdgeType::kLoadBefore,
+          EdgeType::kIncompatibility, EdgeType::kAlternative}) {
+      QSet<ConstraintEdge> expectedTypedIncoming;
+      QSet<ConstraintEdge> expectedTypedOutgoing;
+      for (const ConstraintEdge& edge : expected) {
+        if (edge.type == type && edge.target == pid) {
+          expectedTypedIncoming.insert(edge);
+        }
+        if (edge.type == type && edge.source == pid) {
+          expectedTypedOutgoing.insert(edge);
+        }
+      }
+      const auto typedIncoming = g.incomingOfType(pid, type);
+      const auto typedOutgoing = g.edgesOfType(pid, type);
+      CHECK(typedIncoming.size() ==
+            static_cast<std::size_t>(expectedTypedIncoming.size()));
+      CHECK(typedOutgoing.size() ==
+            static_cast<std::size_t>(expectedTypedOutgoing.size()));
+      CHECK(QSet<ConstraintEdge>(typedIncoming.begin(), typedIncoming.end()) ==
+            expectedTypedIncoming);
+      CHECK(QSet<ConstraintEdge>(typedOutgoing.begin(), typedOutgoing.end()) ==
+            expectedTypedOutgoing);
+    }
+  }
+  const PackageId missing(QStringLiteral("mod.missing"));
+  CHECK(g.outgoing(missing).empty());
+  CHECK(g.incoming(missing).empty());
+  CHECK(g.edgesOfType(missing, EdgeType::kDependency).empty());
+  CHECK(g.incomingOfType(missing, EdgeType::kDependency).empty());
+}
+
+TEST_CASE("ConstraintGraph rebuild and reorder preserve copied snapshots") {
+  auto a = makeMod(QStringLiteral("mod.a"));
+  auto b = makeMod(QStringLiteral("mod.b"));
+  const PackageId aPid = a->packageId;
+  const PackageId bPid = b->packageId;
+  a->aboutRules.loadAfter.add(bPid);
+  b->aboutRules.loadAfter.add(aPid);
+  ConstraintGraph g;
+  g.build({{aPid, a}, {bPid, b}}, {aPid, bPid}, settings());
+  const auto originalCycles = g.findCycles();
+  REQUIRE(originalCycles.size() == 1);
+  CHECK(originalCycles.front() == QList<PackageId>{aPid, bPid});
+  ConstraintGraph snapshot = g;
+  const auto snapshotEdges = snapshot.outgoing(aPid);
+  REQUIRE(snapshotEdges.size() == 1);
+
+  g.updateOrder({bPid, aPid});
+  const auto reorderedCycles = g.findCycles();
+  REQUIRE(reorderedCycles.size() == 1);
+  CHECK(reorderedCycles.front() == QList<PackageId>{bPid, aPid});
+  CHECK(snapshot.findCycles() == originalCycles);
+  CHECK(snapshot.pidToIndex().value(aPid) == 0);
+
+  auto replacement = makeMod(QStringLiteral("mod.replacement"));
+  const PackageId replacementPid = replacement->packageId;
+  g.build({{replacementPid, replacement}}, {replacementPid}, settings());
+  CHECK(g.nodes() == QSet<PackageId>{replacementPid});
+  CHECK(g.outgoing(aPid).empty());
+  CHECK(g.incoming(bPid).empty());
+  CHECK(g.findCycles().isEmpty());
+  CHECK(snapshot.findCycles() == originalCycles);
+  CHECK(snapshotEdges.front().target == bPid);
+  CHECK(snapshot.outgoing(aPid).size() == 1);
+  CHECK(snapshot.incoming(bPid).size() == 1);
+  CHECK(snapshot.nodes().contains(aPid));
+  CHECK(snapshot.nodes().contains(bPid));
 }

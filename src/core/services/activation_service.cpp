@@ -67,8 +67,12 @@ QList<Edge> buildEdges(const ModMap& mods, const QList<PackageId>& order,
   // candidate matter; the graph still resolves the full alternative map.
   QSet<ConstraintEdge> incident;
   for (const PackageId& pid : candidates) {
-    incident.unite(graph.outgoing(pid));
-    incident.unite(graph.incoming(pid));
+    for (const ConstraintEdge& edge : graph.outgoing(pid)) {
+      incident.insert(edge);
+    }
+    for (const ConstraintEdge& edge : graph.incoming(pid)) {
+      incident.insert(edge);
+    }
   }
 
   QList<Edge> edges;

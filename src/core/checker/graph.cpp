@@ -2,13 +2,17 @@
 
 #include <algorithm>
 #include <array>
+#include <tuple>
 #include <vector>
 
 namespace px::modrim::checker {
 namespace {
 
-constexpr std::size_t indexOfType(EdgeType type) {
-  return static_cast<std::size_t>(type);
+std::span<const ConstraintEdge> ofType(std::span<const ConstraintEdge> edges,
+                                       EdgeType type) {
+  const auto matching =
+      std::ranges::equal_range(edges, type, {}, &ConstraintEdge::type);
+  return {matching.begin(), matching.end()};
 }
 
 bool strLess(const PackageId& a, const PackageId& b) {
@@ -45,40 +49,30 @@ QHash<PackageId, PackageId> buildAltMap(
 
 }  // namespace
 
-QSet<ConstraintEdge> ConstraintGraph::outgoing(const PackageId& pid) const {
-  QSet<ConstraintEdge> result;
+std::span<const ConstraintEdge> ConstraintGraph::outgoing(
+    const PackageId& pid) const {
   if (const auto it = m_outgoing.constFind(pid); it != m_outgoing.cend()) {
-    for (const auto& edges : it.value()) {
-      result.unite(edges);
-    }
-  }
-  return result;
-}
-
-QSet<ConstraintEdge> ConstraintGraph::incoming(const PackageId& pid) const {
-  QSet<ConstraintEdge> result;
-  if (const auto it = m_incoming.constFind(pid); it != m_incoming.cend()) {
-    for (const auto& edges : it.value()) {
-      result.unite(edges);
-    }
-  }
-  return result;
-}
-
-QSet<ConstraintEdge> ConstraintGraph::edgesOfType(const PackageId& pid,
-                                                  EdgeType type) const {
-  if (const auto it = m_outgoing.constFind(pid); it != m_outgoing.cend()) {
-    return it.value()[indexOfType(type)];
+    return {it->constData(), static_cast<std::size_t>(it->size())};
   }
   return {};
 }
 
-QSet<ConstraintEdge> ConstraintGraph::incomingOfType(const PackageId& pid,
-                                                     EdgeType type) const {
+std::span<const ConstraintEdge> ConstraintGraph::incoming(
+    const PackageId& pid) const {
   if (const auto it = m_incoming.constFind(pid); it != m_incoming.cend()) {
-    return it.value()[indexOfType(type)];
+    return {it->constData(), static_cast<std::size_t>(it->size())};
   }
   return {};
+}
+
+std::span<const ConstraintEdge> ConstraintGraph::edgesOfType(
+    const PackageId& pid, EdgeType type) const {
+  return ofType(outgoing(pid), type);
+}
+
+std::span<const ConstraintEdge> ConstraintGraph::incomingOfType(
+    const PackageId& pid, EdgeType type) const {
+  return ofType(incoming(pid), type);
 }
 
 void ConstraintGraph::build(const QHash<PackageId, AboutXmlModPtr>& activeMods,
@@ -114,6 +108,17 @@ void ConstraintGraph::build(const QHash<PackageId, AboutXmlModPtr>& activeMods,
                EdgeOrigin::kCommunityRules, alternatives);
       addEdges(it.key(), rule->loadBefore, EdgeType::kLoadBefore,
                EdgeOrigin::kCommunityRules, alternatives);
+    }
+  }
+
+  for (auto* adjacency : {&m_outgoing, &m_incoming}) {
+    for (auto& edges : *adjacency) {
+      std::ranges::sort(edges, {}, [](const ConstraintEdge& edge) {
+        return std::tie(edge.type, edge.source.str(), edge.target.str(),
+                        edge.origin);
+      });
+      const auto duplicates = std::ranges::unique(edges);
+      edges.erase(duplicates.begin(), duplicates.end());
     }
   }
 }
@@ -153,7 +158,8 @@ QList<QList<PackageId>> ConstraintGraph::findCycleComponents() const {
   for (auto it = m_outgoing.cbegin(); it != m_outgoing.cend(); ++it) {
     QSet<PackageId> targets;
     for (const EdgeType type : {EdgeType::kDependency, EdgeType::kLoadAfter}) {
-      for (const auto& edge : it.value()[indexOfType(type)]) {
+      for (const auto& edge : ofType(
+               {it->constData(), static_cast<std::size_t>(it->size())}, type)) {
         targets.insert(edge.target);
       }
     }
@@ -244,19 +250,18 @@ template <typename Targets>
 void ConstraintGraph::addEdges(const PackageId& source, const Targets& targets,
                                EdgeType type, EdgeOrigin origin,
                                const Alternatives& alternatives) {
-  // Hot path of build(): the per-source edge set is looked up once, not per
-  // target.
-  QSet<ConstraintEdge>* outEdges = nullptr;
+  // Look up the per-source adjacency once, not per target.
+  QList<ConstraintEdge>* outEdges = nullptr;
   for (const PackageId& rawTarget : targets) {
     const PackageId target = alternatives.value(rawTarget, rawTarget);
     if (outEdges == nullptr) {
       m_nodes.insert(source);
-      outEdges = &m_outgoing[source][indexOfType(type)];
+      outEdges = &m_outgoing[source];
     }
     m_nodes.insert(target);
     const ConstraintEdge edge{source, target, type, origin};
-    outEdges->insert(edge);
-    m_incoming[target][indexOfType(type)].insert(edge);
+    outEdges->append(edge);
+    m_incoming[target].append(edge);
   }
 }
 

@@ -501,3 +501,140 @@ TEST_CASE("normalize_paths matches normalize_path, including symlinks") {
   CHECK(normalizePath(QDir(linkdir).filePath(QStringLiteral("linkmod"))) ==
         normalizePath(other));
 }
+
+TEST_CASE("cache lookup handles mixed entries across SQL chunks") {
+  EventLoop loop;
+  QTemporaryDir root;
+  REQUIRE(root.isValid());
+  const QString dbPath = metadataCachePath(root.path());
+  MetadataCache cache(dbPath);
+  const QString absent = QDir(root.path()).filePath(QStringLiteral("absent"));
+  const ModCandidate initialMiss{
+      absent, absent + QStringLiteral("/About/About.xml"), 0.0, 0};
+  runAsync(cache.getMods({initialMiss}, QStringLiteral("1.5")));
+
+  QList<ModCandidate> candidates;
+  QStringList expectedHits;
+  QStringList expectedMisses;
+  const QString connection = QStringLiteral("metadata-cache-chunk-fixture");
+  {
+    QSqlDatabase db =
+        QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection);
+    db.setDatabaseName(dbPath);
+    REQUIRE(db.open());
+    REQUIRE(db.transaction());
+    QSqlQuery query(db);
+    REQUIRE(
+        query.prepare(QStringLiteral("INSERT INTO mod_metadata "
+                                     "(mod_path, about_path, mtime, file_size, "
+                                     "target_version, payload_json) "
+                                     "VALUES (?, ?, ?, ?, ?, ?)")));
+    for (int i = 0; i < 1007; ++i) {
+      const QString path =
+          QDir(root.path()).filePath(QStringLiteral("Mod%1").arg(i));
+      candidates.append(ModCandidate{
+          path, path + QStringLiteral("/About/About.xml"), 1234.0, 42});
+      if (i % 4 == 0) {
+        expectedHits.append(path);
+      } else {
+        expectedMisses.append(path);
+      }
+      if (i % 4 == 3) {
+        continue;
+      }
+      query.bindValue(0, normalizePath(path));
+      query.bindValue(1, candidates.last().aboutXmlPath);
+      query.bindValue(2, i % 4 == 1 ? 1235.0 : 1234.0);
+      query.bindValue(3, 42);
+      query.bindValue(4, QStringLiteral("1.5"));
+      query.bindValue(
+          5, i % 4 == 2 ? QStringLiteral("not JSON")
+                        : QStringLiteral(
+                              R"({"name":"Cached","package_id":"test.mod"})"));
+      REQUIRE(query.exec());
+    }
+    REQUIRE(db.commit());
+  }
+  QSqlDatabase::removeDatabase(connection);
+
+  const CacheLookup lookup =
+      runAsync(cache.getMods(candidates, QStringLiteral("1.5")));
+  QStringList hitPaths;
+  for (const auto& mod : lookup.cached) {
+    REQUIRE(mod->modPath().has_value());
+    hitPaths.append(*mod->modPath());
+  }
+  hitPaths.sort();
+  expectedHits.sort();
+  CHECK(hitPaths == expectedHits);
+  QStringList missingPaths;
+  for (const auto& candidate : lookup.missing) {
+    missingPaths.append(candidate.modPath);
+  }
+  CHECK(missingPaths == expectedMisses);
+}
+
+TEST_CASE("cache preserves Unicode metadata in TEXT payloads") {
+  EventLoop loop;
+  QTemporaryDir root;
+  REQUIRE(root.isValid());
+  const QString path = QDir(root.path()).filePath(QStringLiteral("Mod"));
+  const ModCandidate candidate{path, path + QStringLiteral("/About/About.xml"),
+                               1234.0, 42};
+  auto mod = std::make_shared<AboutXmlMod>();
+  REQUIRE(mod->setModPath(path).has_value());
+  mod->name = QStringLiteral("Мод 日本語 🌍");
+  mod->description = QStringLiteral("Описание — café");
+  mod->authors = QStringList{QStringLiteral("作者")};
+  MetadataCache cache(metadataCachePath(root.path()));
+  runAsync(cache.putMods({CachedMod{mod, candidate}}, QStringLiteral("1.5")));
+  const CacheLookup lookup =
+      runAsync(cache.getMods({candidate}, QStringLiteral("1.5")));
+  REQUIRE(lookup.cached.size() == 1);
+  REQUIRE(lookup.missing.isEmpty());
+  const auto cached =
+      std::dynamic_pointer_cast<AboutXmlMod>(lookup.cached.front());
+  REQUIRE(cached != nullptr);
+  CHECK(cached->name == mod->name);
+  CHECK(cached->description == mod->description);
+  CHECK(cached->authors == mod->authors);
+}
+
+TEST_CASE(
+    "cache normalized duplicates keep first position and last candidate") {
+  EventLoop loop;
+  QTemporaryDir root;
+  REQUIRE(root.isValid());
+  const QString path = QDir(root.path()).filePath(QStringLiteral("Mod"));
+  const ModCandidate original{path, path + QStringLiteral("/About/About.xml"),
+                              1234.0, 42};
+  ModCandidate last = original;
+  last.modPath = root.path() + QStringLiteral("/./Mod");
+  last.aboutXmlPath = QStringLiteral("last candidate about path");
+  last.mtime += 1.0;
+  ModCandidate other = original;
+  other.modPath = QDir(root.path()).filePath(QStringLiteral("Other"));
+  MetadataCache cache(metadataCachePath(root.path()));
+  auto mod = std::make_shared<AboutXmlMod>();
+  REQUIRE(mod->setModPath(path).has_value());
+  runAsync(cache.putMods({CachedMod{mod, original}}, QStringLiteral("1.5")));
+
+  const QList<ModCandidate> candidates{original, other, last};
+  const CacheLookup stale =
+      runAsync(cache.getMods(candidates, QStringLiteral("1.5")));
+  CHECK(stale.cached.isEmpty());
+  REQUIRE(stale.missing.size() == 2);
+  CHECK(stale.missing[0].modPath == last.modPath);
+  CHECK(stale.missing[0].aboutXmlPath == last.aboutXmlPath);
+  CHECK(stale.missing[0].mtime == last.mtime);
+  CHECK(stale.missing[1].modPath == other.modPath);
+
+  runAsync(cache.putMods({CachedMod{mod, last}}, QStringLiteral("1.5")));
+  const CacheLookup fresh =
+      runAsync(cache.getMods(candidates, QStringLiteral("1.5")));
+  REQUIRE(fresh.cached.size() == 1);
+  REQUIRE(fresh.cached[0]->modPath().has_value());
+  CHECK(*fresh.cached[0]->modPath() == last.modPath);
+  REQUIRE(fresh.missing.size() == 1);
+  CHECK(fresh.missing[0].modPath == other.modPath);
+}

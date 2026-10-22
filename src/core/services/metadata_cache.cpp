@@ -1,5 +1,6 @@
 #include "core/services/metadata_cache.hpp"
 
+#include <QBitArray>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -190,9 +191,9 @@ QStringList stringList(const QJsonValue& value) {
   return values;
 }
 
-Result<std::shared_ptr<AboutXmlMod>> deserializeMod(const QString& payload,
+Result<std::shared_ptr<AboutXmlMod>> deserializeMod(const QByteArray& payload,
                                                     const QString& modPath) {
-  const QJsonDocument document = QJsonDocument::fromJson(payload.toUtf8());
+  const QJsonDocument document = QJsonDocument::fromJson(payload);
   if (document.isNull() || !document.isObject()) {
     return std::unexpected(
         Error{QStringLiteral("payload is not a JSON object")});
@@ -281,45 +282,6 @@ NormalizedCandidates normalizeCandidates(
     result.insert(normalized[i], candidates[i]);
   }
   return result;
-}
-
-struct StoredRow {
-  QString modPath;
-  double mtime = 0.0;
-  qint64 fileSize = 0;
-  QString targetVersion;
-  QString payload;
-};
-
-Result<QList<StoredRow>> fetchRows(QSqlDatabase& db,
-                                   const QStringList& normPaths) {
-  QList<StoredRow> rows;
-  for (qsizetype start = 0; start < normPaths.size(); start += kFetchChunk) {
-    const qsizetype count = std::min(kFetchChunk, normPaths.size() - start);
-    QStringList placeholders(count, QStringLiteral("?"));
-    QSqlQuery query(db);
-    const QString sql = QStringLiteral(
-                            "SELECT mod_path, about_path, mtime, file_size, "
-                            "target_version, payload_json FROM mod_metadata "
-                            "WHERE mod_path IN (%1)")
-                            .arg(placeholders.join(QStringLiteral(",")));
-    if (!query.prepare(sql)) {
-      return std::unexpected(Error{query.lastError().text()});
-    }
-    for (qsizetype i = 0; i < count; ++i) {
-      query.addBindValue(normPaths[start + i]);
-    }
-    if (!query.exec()) {
-      return std::unexpected(Error{query.lastError().text()});
-    }
-    while (query.next()) {
-      rows.append(
-          StoredRow{query.value(0).toString(), query.value(2).toDouble(),
-                    query.value(3).toLongLong(), query.value(4).toString(),
-                    query.value(5).toString()});
-    }
-  }
-  return rows;
 }
 
 }  // namespace
@@ -495,44 +457,66 @@ CacheLookup MetadataCache::lookup(const QList<ModCandidate>& candidates,
   }
 
   const NormalizedCandidates normalized = normalizeCandidates(candidates);
-  QStringList keys;
-  keys.reserve(normalized.entries.size());
-  for (const auto& entry : normalized.entries) {
-    keys.append(entry.first);
-  }
-
-  auto rows = fetchRows(*db, keys);
-  if (!rows) {
-    spdlog::warn("Error reading metadata cache: {}",
-                 rows.error().message.toStdString());
-    return CacheLookup{{}, candidates};
-  }
-
   CacheLookup result;
-  QSet<QString> found;
-  for (const StoredRow& row : *rows) {
-    const auto index = normalized.index.constFind(row.modPath);
-    if (index == normalized.index.constEnd()) {
-      continue;
+  QBitArray found(normalized.entries.size());
+  for (qsizetype start = 0; start < normalized.entries.size();
+       start += kFetchChunk) {
+    const qsizetype count =
+        std::min(kFetchChunk, normalized.entries.size() - start);
+    const QStringList placeholders(count, QStringLiteral("?"));
+    QSqlQuery query(*db);
+    query.setForwardOnly(true);
+    // Read TEXT as UTF-8 bytes without a UTF-16 QString payload allocation.
+    const QString sql = QStringLiteral(
+                            "SELECT mod_path, mtime, file_size, "
+                            "target_version, CAST(payload_json AS BLOB) "
+                            "FROM mod_metadata WHERE mod_path IN (%1)")
+                            .arg(placeholders.join(QStringLiteral(",")));
+    if (!query.prepare(sql)) {
+      spdlog::warn("Error reading metadata cache: {}",
+                   query.lastError().text().toStdString());
+      return CacheLookup{{}, candidates};
     }
-    const ModCandidate& candidate = normalized.entries[*index].second;
-    if (std::abs(row.mtime - candidate.mtime) >= kMtimeTolerance ||
-        row.fileSize != candidate.size || row.targetVersion != targetVersion) {
-      continue;
+    for (qsizetype i = 0; i < count; ++i) {
+      query.addBindValue(normalized.entries[start + i].first);
     }
-    auto mod = deserializeMod(row.payload, candidate.modPath);
-    if (!mod) {
-      spdlog::warn("Corrupted metadata cache payload for {}: {}",
-                   row.modPath.toStdString(),
-                   mod.error().message.toStdString());
-      continue;
+    if (!query.exec()) {
+      spdlog::warn("Error reading metadata cache: {}",
+                   query.lastError().text().toStdString());
+      return CacheLookup{{}, candidates};
     }
-    result.cached.append(*mod);
-    found.insert(row.modPath);
+    while (query.next()) {
+      const QString modPath = query.value(0).toString();
+      const auto index = normalized.index.constFind(modPath);
+      if (index == normalized.index.constEnd()) {
+        continue;
+      }
+      const ModCandidate& candidate = normalized.entries[*index].second;
+      if (std::abs(query.value(1).toDouble() - candidate.mtime) >=
+              kMtimeTolerance ||
+          query.value(2).toLongLong() != candidate.size ||
+          query.value(3).toString() != targetVersion) {
+        continue;
+      }
+      auto mod =
+          deserializeMod(query.value(4).toByteArray(), candidate.modPath);
+      if (!mod) {
+        spdlog::warn("Corrupted metadata cache payload for {}: {}",
+                     modPath.toStdString(), mod.error().message.toStdString());
+        continue;
+      }
+      result.cached.append(*mod);
+      found.setBit(*index);
+    }
+    if (query.lastError().isValid()) {
+      spdlog::warn("Error reading metadata cache: {}",
+                   query.lastError().text().toStdString());
+      return CacheLookup{{}, candidates};
+    }
   }
-  for (const auto& entry : normalized.entries) {
-    if (!found.contains(entry.first)) {
-      result.missing.append(entry.second);
+  for (qsizetype i = 0; i < normalized.entries.size(); ++i) {
+    if (!found.testBit(i)) {
+      result.missing.append(normalized.entries[i].second);
     }
   }
   return result;
