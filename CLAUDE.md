@@ -7,7 +7,7 @@ Full agent guide lives in [`AGENTS.md`](./AGENTS.md) — read it too, it has mor
 ## Commands
 
 - `just format` — clang-format over `src/` and `tests/` (fastest edit cycle)
-- `just check` — `format-check` → `build` → `build-js`
+- `just check` — `format-check` → `lint` → `build` (`build` runs `build-js` first)
 - `just test` — build, then `QT_QPA_PLATFORM=offscreen ctest --preset default`
 - `just ci` — `check` then `test`
 - `just configure` / `just build` / `just run` — configure the `default` preset, build it, run `build/default/src/app/pxmodrim` with `PX_LOG_LEVEL=debug`
@@ -22,7 +22,7 @@ Full agent guide lives in [`AGENTS.md`](./AGENTS.md) — read it too, it has mor
 - `src/ui/` (`pxui` + QML module `PxModRim`) — Qt Quick views, widgets, plugins; uses `core/` freely
 - Plugins live under `src/ui/plugins/` and `src/core/downloads|workshop/`; they must not depend on the shell, and the shell must not name them
 - QML files sit directly in `src/ui/` (flat module root); icons come from `image://icons/<name>?color=<hex>`, with QML calling `encodeURIComponent(color)`
-- `companion-mods/` — separate C# RimWorld mods (own `AGENTS.md`); `cf-workers/` — Cloudflare Workers deploy; `legacy/` — read-only Python reference
+- `companion-mods/` — separate C# RimWorld mods (own `AGENTS.md`); `cf-workers/` — Cloudflare Workers deploy
 
 ## Conventions
 
