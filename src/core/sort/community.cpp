@@ -24,9 +24,9 @@ CaseInsensitiveSet toPackageSet(
 
 CommunityRules toCommunityRules(const ExternalRulesSchema& schema) {
   CommunityRules result;
-  for (const auto& [pid_str, rule] : schema.rules) {
+  for (const auto& [pidStr, rule] : schema.rules) {
     CommunityRule community;
-    community.packageId = PackageId(QString::fromStdString(pid_str));
+    community.packageId = PackageId(QString::fromStdString(pidStr));
     community.loadAfter = toPackageSet(rule.loadAfter);
     community.loadBefore = toPackageSet(rule.loadBefore);
     community.loadFirst = rule.loadTop.value;

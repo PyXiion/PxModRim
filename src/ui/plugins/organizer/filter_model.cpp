@@ -73,7 +73,10 @@ organizer::TreeFilter OrganizerFilterModel::forKey(const QString& key) const {
   for (const auto& entry : m_items)
     if (entry.key == key) return entry;
   if (!m_items.isEmpty()) return m_items.first();
-  return {QStringLiteral("all"), QStringLiteral("All"), 0};
+  organizer::TreeFilter fallback;
+  fallback.key = QStringLiteral("all");
+  fallback.label = QStringLiteral("All");
+  return fallback;
 }
 
 }  // namespace px::modrim

@@ -10,7 +10,9 @@ StartupImpactReport report() {
   result.mods = {{"Small",
                   QStringLiteral("a.small"),
                   1,
-                  {{"LoadingProgress.StartupImpact.ApplyPatches", 1}}},
+                  {{"LoadingProgress.StartupImpact.ApplyPatches", 1}},
+                  {},
+                  0.0},
                  {"Big",
                   QStringLiteral("b.big"),
                   4,
@@ -25,7 +27,9 @@ StartupImpactReport report() {
                   10,
                   {{"LoadingProgress.StartupImpact."
                     "GlobalTextureAtlasManagerBakeStaticAtlases",
-                    10}}}};
+                    10}},
+                  {},
+                  0.0}};
   return result;
 }
 QVariantMap build(QStringList active = {}, std::optional<QString> selected = {},

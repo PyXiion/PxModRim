@@ -378,12 +378,13 @@ QCoro::Task<void> WorkshopViewPanel::selectTabAsync(QString tab) {
 QCoro::Task<void> WorkshopViewPanel::filterItems(QString query, QString version,
                                                  QString source, QString sort,
                                                  QString tag) {
-  m_criteria = CatalogQuery{.query = query,
-                            .tag = nonEmpty(tag),
-                            .version = nonEmpty(version),
-                            .sort = sort,
-                            .source = source};
-  m_installed.search(query);
+  m_criteria = CatalogQuery{};
+  m_criteria.query = std::move(query);
+  m_criteria.tag = nonEmpty(tag);
+  m_criteria.version = nonEmpty(version);
+  m_criteria.sort = std::move(sort);
+  m_criteria.source = std::move(source);
+  m_installed.search(m_criteria.query);
   if (m_tab == QStringLiteral("Installed") && m_installed.loaded()) {
     showInstalled();
     co_return;
@@ -465,11 +466,11 @@ QCoro::Task<void> WorkshopViewPanel::openItemAsync(QString itemId, QString kind,
 QCoro::Task<void> WorkshopViewPanel::goBack() {
   if (m_tornDown) co_return;
   if (!m_trail.empty()) {
-    auto [kind, item_id, title] = m_trail.back();
+    auto [kind, itemId, title] = m_trail.back();
     QPointer<WorkshopViewPanel> self(this);
-    co_await openItemAsync(item_id, kind, false);
+    co_await openItemAsync(itemId, kind, false);
     if (self && !self->m_tornDown &&
-        self->m_current == std::pair(kind, item_id) && !self->m_trail.empty()) {
+        self->m_current == std::pair(kind, itemId) && !self->m_trail.empty()) {
       self->m_trail.pop_back();
       emit self->changed();
     }

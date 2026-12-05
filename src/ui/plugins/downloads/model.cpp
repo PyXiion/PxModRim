@@ -36,7 +36,10 @@ void DownloadsModel::begin(const QStringList& ids,
   m_rows.reserve(ids.size());
   for (const auto& id : ids) {
     m_byId.insert(id, m_rows.size());
-    m_rows.append(Row{id, titles.value(id, id)});
+    Row row;
+    row.id = id;
+    row.title = titles.value(id, id);
+    m_rows.append(std::move(row));
   }
   recount();
   select();

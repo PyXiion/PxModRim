@@ -20,9 +20,9 @@ QHash<QString, QString> states(const px::modrim::DownloadsModel& model) {
 TEST_CASE("download item events resolve states and cancel leftover rows") {
   px::modrim::DownloadsModel model;
   model.begin({"1", "2", "3", "4", "5"}, {{"1", "One"}});
-  model.apply({"1", "downloading", 0, 0});
-  model.apply({"2", "downloading", 5, 10});
-  model.apply({"3", "downloading", 10, 10});
+  model.apply({"1", "downloading", 0, 0, {}});
+  model.apply({"2", "downloading", 5, 10, {}});
+  model.apply({"3", "downloading", 10, 10, {}});
   model.apply({"4", "error", 0, 0, "boom"});
   model.flush();
   const QHash<QString, QString> expected{{"1", "unchanged"},

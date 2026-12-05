@@ -349,13 +349,14 @@ TEST_CASE(
   CHECK(model.forKey("missing").key == "all");
   CHECK_FALSE(model.keyAt(0));
   QList<TreeFilter> entries{
-      {QStringLiteral("all"), QStringLiteral("All"), 10},
+      {QStringLiteral("all"), QStringLiteral("All"), 10, StatusFilter::kAll,
+       std::nullopt, std::nullopt},
       {QStringLiteral("active"), QStringLiteral("Active"), 6,
-       StatusFilter::kActive},
+       StatusFilter::kActive, std::nullopt, std::nullopt},
       {QStringLiteral("inactive"), QStringLiteral("Inactive"), 4,
-       StatusFilter::kInactive},
+       StatusFilter::kInactive, std::nullopt, std::nullopt},
       {QStringLiteral("provider:steam"), QStringLiteral("Steam"), 8,
-       StatusFilter::kAll, QStringLiteral("steam")},
+       StatusFilter::kAll, QStringLiteral("steam"), std::nullopt},
       {QStringLiteral("tag:1"), QStringLiteral("Medieval"), 5,
        StatusFilter::kAll, std::nullopt, 1},
       {QStringLiteral("tag:2"), QStringLiteral("Empty"), 0, StatusFilter::kAll,
@@ -405,9 +406,10 @@ TEST_CASE(
     "organizer filter infers sections from keys and unknown providers use "
     "folders") {
   OrganizerFilterModel model;
-  model.update(
-      {{QStringLiteral("provider:custom"), QStringLiteral("Custom"), 1},
-       {QStringLiteral("tag:9"), QStringLiteral("Tag"), 1}});
+  model.update({{QStringLiteral("provider:custom"), QStringLiteral("Custom"), 1,
+                 StatusFilter::kAll, std::nullopt, std::nullopt},
+                {QStringLiteral("tag:9"), QStringLiteral("Tag"), 1,
+                 StatusFilter::kAll, std::nullopt, std::nullopt}});
   CHECK(model.data(model.index(0), OrganizerFilterModel::kSectionRole)
             .toString() == "Providers");
   CHECK(
