@@ -1,10 +1,16 @@
 #include <QDialog>
 #include <QMessageBox>
+#include <QMetaObject>
 #include <QPushButton>
+#include <QWidget>
+#include <memory>
+
+#include <QCoro/QCoroTask>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include "ui/components/dialog_chrome.hpp"
+#include "ui/components/dialogs.hpp"
 
 namespace {
 
@@ -33,4 +39,24 @@ TEST_CASE("plain dialog close rejects") {
   QDialog dialog;
   clickClose(dialog);
   CHECK(dialog.result() == QDialog::Rejected);
+}
+
+TEST_CASE("awaitDialog resumes rejected when dialog is destroyed externally") {
+  auto parent = std::make_unique<QWidget>();
+  bool done = false;
+  int code = -1;
+  QDialog* returned = nullptr;
+  auto task = [&]() -> QCoro::Task<void> {
+    const auto [result, dialog] =
+        co_await px::modrim::awaitDialog<QDialog>(parent.get());
+    code = result;
+    returned = dialog;
+    done = true;
+  }();
+  QMetaObject::invokeMethod(
+      parent.get(), [&] { parent.reset(); }, Qt::QueuedConnection);
+  QCoro::waitFor(std::move(task));
+  CHECK(done);
+  CHECK(code == QDialog::Rejected);
+  CHECK(returned == nullptr);
 }

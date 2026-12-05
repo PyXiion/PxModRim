@@ -94,9 +94,9 @@ QCoro::Task<void> SettingsBackend::browse(QString key) {
   QPointer<SettingsBackend> guard(this);
   const auto [result, picker] =
       co_await awaitDialog<FolderDialog>(m_dialog, titles.value(key));
+  if (!guard || picker == nullptr || result != QDialog::Accepted) co_return;
   const auto files = picker->selectedFiles();
-  if (guard && result == QDialog::Accepted && !files.isEmpty())
-    emit guard->pathPicked(key, files.front());
+  if (!files.isEmpty()) emit guard->pathPicked(key, files.front());
 }
 QString SettingsBackend::localCandidate(const QString& gamePath) const {
   const auto path = QDir(gamePath).filePath(QStringLiteral("Mods"));

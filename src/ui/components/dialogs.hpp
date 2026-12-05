@@ -24,15 +24,18 @@ namespace px::modrim {
 class DialogFinished {
  public:
   explicit DialogFinished(QDialog* dialog)
-      : m_connection(QObject::connect(
-            dialog, &QDialog::finished, dialog, [this](int code) {
-              m_code = code;
-              m_finished = true;
-              if (m_waiter) std::exchange(m_waiter, nullptr).resume();
-            })) {}
+      : m_finishedConnection(
+            QObject::connect(dialog, &QDialog::finished, dialog,
+                             [this](int code) { finish(code, false); })),
+        m_destroyedConnection(
+            QObject::connect(dialog, &QObject::destroyed, dialog,
+                             [this] { finish(QDialog::Rejected, true); })) {}
   DialogFinished(const DialogFinished&) = delete;
   DialogFinished& operator=(const DialogFinished&) = delete;
-  ~DialogFinished() { QObject::disconnect(m_connection); }
+  ~DialogFinished() {
+    QObject::disconnect(m_finishedConnection);
+    QObject::disconnect(m_destroyedConnection);
+  }
 
   // NOLINTBEGIN(readability-identifier-naming): coroutine awaiter protocol
   bool await_ready() const noexcept { return m_finished; }
@@ -42,11 +45,23 @@ class DialogFinished {
   int await_resume() const noexcept { return m_code; }
   // NOLINTEND(readability-identifier-naming)
 
+  bool wasDestroyed() const noexcept { return m_destroyed; }
+
  private:
-  QMetaObject::Connection m_connection;
+  void finish(int code, bool destroyed) {
+    if (m_finished) return;
+    m_code = code;
+    m_destroyed = destroyed;
+    m_finished = true;
+    if (m_waiter) std::exchange(m_waiter, nullptr).resume();
+  }
+
+  QMetaObject::Connection m_finishedConnection;
+  QMetaObject::Connection m_destroyedConnection;
   std::coroutine_handle<> m_waiter;
   int m_code = QDialog::Rejected;
   bool m_finished = false;
+  bool m_destroyed = false;
 };
 
 template <std::derived_from<QDialog> T, class... Args>
@@ -61,6 +76,9 @@ QCoro::Task<std::pair<int, T*>> awaitDialog(Args&&... args) {
   dialog->show();
   const int code = co_await finished;
 
+  if (finished.wasDestroyed()) {
+    co_return std::pair<int, T*>{code, nullptr};
+  }
   dialog->deleteLater();
   co_return std::pair<int, T*>{code, dialog};
 }

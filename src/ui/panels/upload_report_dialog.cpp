@@ -123,8 +123,9 @@ class SaveReportFileDialog : public QFileDialog {
 
 QCoro::Task<void> saveReport(QWidget* parent, QString report, Notifier& toast) {
   auto [result, dialog] = co_await awaitDialog<SaveReportFileDialog>(parent);
+  if (result != QDialog::Accepted || dialog == nullptr) co_return;
   const QStringList files = dialog->selectedFiles();
-  if (result != QDialog::Accepted || files.isEmpty()) co_return;
+  if (files.isEmpty()) co_return;
   const QString& path = files.first();
   const QString error = co_await providers::runOnPool<QString>(
       nullptr, [path, report = std::move(report)] {
