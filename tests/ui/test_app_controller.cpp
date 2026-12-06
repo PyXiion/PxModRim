@@ -282,6 +282,27 @@ TEST_CASE("A pending launch confirmation survives controller destruction",
   waitMs(50);
 }
 
+TEST_CASE("The rail collapse toggle is opt-in for the widget shell",
+          "[ui][window][m2c]") {
+  auto engine =
+      std::unique_ptr<QQmlEngine>(px::modrim::createQmlEngine(nullptr));
+  engine->rootContext()->setContextProperty(
+      QStringLiteral("Theme"), new px::modrim::Theme(engine.get()));
+  QQmlComponent component(
+      engine.get(), QUrl(QStringLiteral("qrc:/qt/qml/PxModRim/IconRail.qml")));
+  if (!component.isReady()) FAIL(component.errorString().toStdString());
+  auto rail = std::unique_ptr<QObject>(component.create());
+  if (!rail) FAIL(component.errorString().toStdString());
+
+  auto* toggle =
+      rail->findChild<QObject*>(QStringLiteral("railCollapseButton"));
+  REQUIRE(toggle != nullptr);
+  CHECK_FALSE(toggle->property("visible").toBool());
+
+  rail->setProperty("showCollapseToggle", true);
+  CHECK(toggle->property("visible").toBool());
+}
+
 TEST_CASE("Alt and Escape do not steal keys while a modal is open",
           "[ui][window][m2c]") {
   Fixture fixture;

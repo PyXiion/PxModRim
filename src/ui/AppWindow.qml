@@ -154,6 +154,7 @@ ApplicationWindow {
                 Layout.fillHeight: true
                 Layout.preferredWidth: window.controller && window.controller.railCollapsed
                                         ? 52 : 180
+                showCollapseToggle: true
                 tabs: window.controller ? window.controller.railTabs : []
                 helpEntries: window.controller ? window.controller.railHelpEntries : []
                 currentIndex: window.controller ? window.controller.currentViewIndex : 0

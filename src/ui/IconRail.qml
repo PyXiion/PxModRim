@@ -15,6 +15,9 @@ Rectangle {
                               ? railHelpEntries : []
     property int currentIndex: 0
     property bool collapsed: root.width < Theme.railCollapseWidth
+    // The pure-QML shell drives the collapse toggle; the legacy widget rail
+    // has a fixed width and leaves it hidden.
+    property bool showCollapseToggle: false
 
     signal tabSelected(int index)
     signal tabHovered(int index)
@@ -155,11 +158,12 @@ Rectangle {
 
             Item {
                 width: parent.width
-                height: 36
+                height: root.showCollapseToggle ? 36 : 0
 
                 PxButton {
                     objectName: "railCollapseButton"
                     anchors.centerIn: parent
+                    visible: root.showCollapseToggle
                     iconName: root.collapsed ? "chevron-right" : "chevron-left"
                     variant: "ghost"
                     ToolTip.text: root.collapsed ? "Expand sidebar"
