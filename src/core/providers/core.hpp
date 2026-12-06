@@ -11,7 +11,7 @@ class CoreModProvider final : public BaseModProvider {
   explicit CoreModProvider(QString gamePath);
 
  protected:
-  QList<ModDirectory> scanDirectories() const override;
+  QList<ModDirectory> scanDirectories(ScanBatch&) const override;
 };
 
 }  // namespace px::modrim::providers

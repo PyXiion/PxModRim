@@ -1,6 +1,5 @@
 #include "core/providers/folder.hpp"
 
-#include <QDir>
 #include <QFileInfo>
 
 #include <spdlog/spdlog.h>
@@ -14,18 +13,17 @@ FolderModProvider::FolderModProvider(QString providerId, QString color,
                       pool),
       m_hasPublishedFileId(hasPublishedFileId) {}
 
-QList<ModDirectory> FolderModProvider::scanDirectories() const {
+QList<ModDirectory> FolderModProvider::scanDirectories(ScanBatch& batch) const {
   if (!QFileInfo::exists(path())) {
     spdlog::debug("{} path does not exist: {}", providerId().toStdString(),
                   path().toStdString());
     return {};
   }
+  const QList<ModDirectory> scanned = batch.scan(path());
   QList<ModDirectory> dirs;
-  for (const ModDirectory& dir : scanModDirectory(path())) {
-    const bool hasId = QFileInfo::exists(
-        QDir(dir.modPath)
-            .filePath(QStringLiteral("About/PublishedFileId.txt")));
-    if (hasId == m_hasPublishedFileId) {
+  dirs.reserve(scanned.size());
+  for (const ModDirectory& dir : scanned) {
+    if (dir.hasPublishedFileId == m_hasPublishedFileId) {
       dirs.append(dir);
     }
   }

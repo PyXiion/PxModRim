@@ -68,6 +68,13 @@ QString makeMod(const QString& root, const QString& folder,
   return modPath;
 }
 
+void writePublishedFileId(const QString& modPath, const QByteArray& content) {
+  QFile pfid(
+      QDir(modPath).filePath(QStringLiteral("About/PublishedFileId.txt")));
+  REQUIRE(pfid.open(QIODevice::WriteOnly));
+  pfid.write(content);
+}
+
 // In-memory MetadataCacheStore. `serveCached` makes every candidate a cache
 // hit.
 class FakeCache final : public MetadataCacheStore {
@@ -251,4 +258,165 @@ TEST_CASE("force_reparse bypasses the cache lookup") {
   CHECK(cache.getCalls == 0);
   CHECK(discovered->size() == 1);
   CHECK(discovered->constBegin().value() != cache.cachedMod);
+}
+
+TEST_CASE("published file id existence alone splits local and downloaded") {
+  QTemporaryDir root;
+  REQUIRE(root.isValid());
+  const QString numeric = makeMod(root.path(), QStringLiteral("123456"),
+                                  QStringLiteral("empty.id"), false);
+  writePublishedFileId(numeric, QByteArray());
+  const QString named = makeMod(root.path(), QStringLiteral("invalid-name"),
+                                QStringLiteral("invalid.id"), false);
+  writePublishedFileId(named, "not a number");
+
+  FolderModProvider local(QStringLiteral("local"), QStringLiteral("#2ecc71"),
+                          root.path(), false);
+  FolderModProvider downloaded(QStringLiteral("downloaded"),
+                               QStringLiteral("#3498db"), root.path(), true);
+
+  const auto localMods = runToCompletion(local.discover(QStringLiteral("1.5")));
+  REQUIRE(localMods.has_value());
+  CHECK(localMods->isEmpty());
+
+  const auto downloadedMods =
+      runToCompletion(downloaded.discover(QStringLiteral("1.5")));
+  REQUIRE(downloadedMods.has_value());
+  REQUIRE(downloadedMods->size() == 2);
+  const auto numericId = downloadedMods->value(numeric)->publishedFileId();
+  REQUIRE(numericId.has_value());
+  CHECK(*numericId == QStringLiteral("123456"));
+  CHECK_FALSE(downloadedMods->value(named)->publishedFileId().has_value());
+}
+
+TEST_CASE("a scan batch is one snapshot and the next batch rescans") {
+  QTemporaryDir root;
+  REQUIRE(root.isValid());
+  const QString plain = makeMod(root.path(), QStringLiteral("plain"),
+                                QStringLiteral("plain.mod"), false);
+  const QString workshop = makeMod(root.path(), QStringLiteral("workshop"),
+                                   QStringLiteral("workshop.mod"), true);
+  FolderModProvider local(QStringLiteral("local"), QStringLiteral("#2ecc71"),
+                          root.path(), false);
+  FolderModProvider downloaded(QStringLiteral("downloaded"),
+                               QStringLiteral("#3498db"), root.path(), true);
+
+  {
+    ScanBatch batch;
+    const auto localMods = runToCompletion(
+        local.discover(QStringLiteral("1.5"), nullptr, nullptr, false, &batch));
+    REQUIRE(localMods.has_value());
+    REQUIRE(localMods->size() == 1);
+    CHECK(localMods->contains(plain));
+
+    // A mod that appears after this batch scanned the path must not show up in
+    // another provider's view of the same batch.
+    const QString lateWorkshop = makeMod(root.path(), QStringLiteral("late"),
+                                         QStringLiteral("late.mod"), true);
+    const auto downloadedMods = runToCompletion(downloaded.discover(
+        QStringLiteral("1.5"), nullptr, nullptr, false, &batch));
+    REQUIRE(downloadedMods.has_value());
+    REQUIRE(downloadedMods->size() == 1);
+    CHECK(downloadedMods->contains(workshop));
+    CHECK_FALSE(downloadedMods->contains(lateWorkshop));
+  }
+
+  QDir(plain).removeRecursively();
+  const QString added = makeMod(root.path(), QStringLiteral("added"),
+                                QStringLiteral("added.mod"), false);
+  {
+    ScanBatch batch;
+    const auto localMods = runToCompletion(
+        local.discover(QStringLiteral("1.5"), nullptr, nullptr, false, &batch));
+    REQUIRE(localMods.has_value());
+    REQUIRE(localMods->size() == 1);
+    CHECK(localMods->contains(added));
+    CHECK_FALSE(localMods->contains(plain));
+
+    const auto downloadedMods = runToCompletion(downloaded.discover(
+        QStringLiteral("1.5"), nullptr, nullptr, false, &batch));
+    REQUIRE(downloadedMods.has_value());
+    REQUIRE(downloadedMods->size() == 2);
+    CHECK(downloadedMods->contains(workshop));
+    CHECK(downloadedMods->contains(
+        QDir(root.path()).filePath(QStringLiteral("late"))));
+  }
+
+  const QString direct = makeMod(root.path(), QStringLiteral("direct"),
+                                 QStringLiteral("direct.mod"), false);
+  const auto directMods =
+      runToCompletion(local.discover(QStringLiteral("1.5")));
+  REQUIRE(directMods.has_value());
+  CHECK(directMods->contains(direct));
+  CHECK(directMods->contains(added));
+}
+
+TEST_CASE("folder providers ignore a missing root") {
+  QTemporaryDir root;
+  REQUIRE(root.isValid());
+  FolderModProvider provider(QStringLiteral("local"), QStringLiteral("#2ecc71"),
+                             root.filePath(QStringLiteral("missing")), false);
+  const auto discovered =
+      runToCompletion(provider.discover(QStringLiteral("1.5")));
+  REQUIRE(discovered.has_value());
+  CHECK(discovered->isEmpty());
+}
+
+TEST_CASE("providers follow symlinked mod directories") {
+#ifdef Q_OS_WIN
+  SKIP("QFile::link makes .lnk shortcuts on Windows, not symlinks");
+#endif
+  QTemporaryDir real;
+  QTemporaryDir root;
+  REQUIRE(real.isValid());
+  REQUIRE(root.isValid());
+  const QString actual = makeMod(real.path(), QStringLiteral("actual"),
+                                 QStringLiteral("linked.mod"), false);
+  const QString link = QDir(root.path()).filePath(QStringLiteral("linked"));
+  REQUIRE(QFile::link(actual, link));
+
+  FolderModProvider provider(QStringLiteral("local"), QStringLiteral("#2ecc71"),
+                             root.path(), false);
+  const auto discovered =
+      runToCompletion(provider.discover(QStringLiteral("1.5")));
+  REQUIRE(discovered.has_value());
+  REQUIRE(discovered->size() == 1);
+  CHECK(discovered->contains(link));
+  CHECK(discovered->value(link)->name == QStringLiteral("linked.mod"));
+}
+
+TEST_CASE("core and folder providers classify the same path independently") {
+  QTemporaryDir game;
+  REQUIRE(game.isValid());
+  const QString data = QDir(game.path()).filePath(QStringLiteral("Data"));
+  const QString modPath = makeMod(data, QStringLiteral("ludeon.rimworld"),
+                                  QStringLiteral("ludeon.rimworld"), true);
+
+  CoreModProvider core(game.path());
+  FolderModProvider downloaded(QStringLiteral("downloaded"),
+                               QStringLiteral("#3498db"), data, true);
+
+  ScanBatch batch;
+  const auto coreMods = runToCompletion(
+      core.discover(QStringLiteral("1.5"), nullptr, nullptr, false, &batch));
+  REQUIRE(coreMods.has_value());
+  REQUIRE(coreMods->size() == 1);
+  CHECK(coreMods->contains(modPath));
+
+  const auto downloadedMods = runToCompletion(downloaded.discover(
+      QStringLiteral("1.5"), nullptr, nullptr, false, &batch));
+  REQUIRE(downloadedMods.has_value());
+  REQUIRE(downloadedMods->size() == 1);
+  CHECK(downloadedMods->contains(modPath));
+
+  ScanBatch classifiedFirst;
+  const auto downloadedFirst = runToCompletion(downloaded.discover(
+      QStringLiteral("1.5"), nullptr, nullptr, false, &classifiedFirst));
+  REQUIRE(downloadedFirst.has_value());
+  REQUIRE(downloadedFirst->size() == 1);
+  const auto coreSecond = runToCompletion(core.discover(
+      QStringLiteral("1.5"), nullptr, nullptr, false, &classifiedFirst));
+  REQUIRE(coreSecond.has_value());
+  REQUIRE(coreSecond->size() == 1);
+  CHECK(coreSecond->contains(modPath));
 }

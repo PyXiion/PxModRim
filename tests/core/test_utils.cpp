@@ -67,3 +67,37 @@ TEST_CASE("isAsciiDigits accepts only non-empty ASCII digit strings") {
   CHECK_FALSE(px::modrim::isAsciiDigits(QStringLiteral("12a")));
   CHECK_FALSE(px::modrim::isAsciiDigits(QStringLiteral(" 12")));
 }
+
+TEST_CASE("findAboutXml prefers the canonical About directory") {
+  QTemporaryDir root;
+  REQUIRE(root.isValid());
+  const QDir mod(root.path());
+  REQUIRE(mod.mkpath(QStringLiteral("about")));
+  writeFile(mod.filePath(QStringLiteral("about/About.xml")), "<ModMetaData/>");
+  REQUIRE(mod.mkpath(QStringLiteral("About")));
+  writeFile(mod.filePath(QStringLiteral("About/About.xml")), "<ModMetaData/>");
+
+  const auto found = px::modrim::findAboutXml(root.path());
+  REQUIRE(found.has_value());
+  CHECK(*found == mod.filePath(QStringLiteral("About/About.xml")));
+}
+
+TEST_CASE("findAboutXml follows a symlinked About.xml") {
+#ifdef Q_OS_WIN
+  SKIP("QFile::link makes .lnk shortcuts on Windows, not symlinks");
+#endif
+  QTemporaryDir root;
+  QTemporaryDir elsewhere;
+  REQUIRE(root.isValid());
+  REQUIRE(elsewhere.isValid());
+  const QDir mod(root.path());
+  REQUIRE(mod.mkpath(QStringLiteral("About")));
+  const QString target =
+      QDir(elsewhere.path()).filePath(QStringLiteral("real-about.xml"));
+  writeFile(target, "<ModMetaData/>");
+  REQUIRE(QFile::link(target, mod.filePath(QStringLiteral("About/About.xml"))));
+
+  const auto found = px::modrim::findAboutXml(root.path());
+  REQUIRE(found.has_value());
+  CHECK(found->endsWith(QStringLiteral("About/About.xml")));
+}

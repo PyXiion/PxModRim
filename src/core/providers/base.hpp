@@ -2,6 +2,7 @@
 
 #include <QHash>
 #include <QList>
+#include <QMutex>
 #include <QPromise>
 #include <QRunnable>
 #include <QString>
@@ -40,14 +41,18 @@ QFuture<R> runOnPool(QThreadPool* pool, F&& fn) {
   return future;
 }
 
-// A directory that holds a mod, with the About.xml that describes it.
+// A directory that holds a mod, with the About.xml that describes it and the
+// stat data that cache entries are validated against. `hasPublishedFileId` is
+// only meaningful for scans that asked for PublishedFileId.txt classification.
 struct ModDirectory {
   QString modPath;
   QString aboutXmlPath;
+  double mtime = 0.0;
+  qint64 size = 0;
+  bool hasPublishedFileId = false;
 };
 
-// A ModDirectory plus the About.xml stat data that cache entries are validated
-// against.
+// The subset of a ModDirectory that metadata caches are keyed and validated on.
 struct ModCandidate {
   QString modPath;
   QString aboutXmlPath;
@@ -93,8 +98,34 @@ class MetadataCacheStore {
 // Discovered mods keyed by uuid (the mod path for mods on disk).
 using ModMap = QHash<QString, ListedModPtr>;
 
-// Lists the subdirectories of `modsPath` that contain an About/About.xml.
-QList<ModDirectory> scanModDirectory(const QString& modsPath);
+// Lists the subdirectories of `modsPath` that contain an About/About.xml. When
+// `classifyPublishedFileId` is set, each entry records whether the canonical
+// About/PublishedFileId.txt exists, without reading it.
+QList<ModDirectory> scanModDirectory(const QString& modsPath,
+                                     bool classifyPublishedFileId = false);
+
+// Caches classified directory scans for one discovery batch, so folder
+// providers that read the same root (local and downloaded) scan and partition
+// it once. Repeated scans of one path return the same snapshot. A batch is not
+// reused across refreshes, and two overlapping refreshes use separate batches.
+// Core providers instead scan their path without PublishedFileId
+// classification.
+class ScanBatch {
+ public:
+  // Entries for `path`, recording whether About/PublishedFileId.txt exists.
+  // The first call scans; later calls reuse the snapshot.
+  QList<ModDirectory> scan(const QString& path);
+
+ private:
+  struct PathScan {
+    QMutex mutex;
+    bool done = false;
+    QList<ModDirectory> mods;
+  };
+
+  QHash<QString, std::shared_ptr<PathScan>> m_scans;
+  QMutex m_mutex;
+};
 
 class BaseModProvider {
  public:
@@ -110,15 +141,18 @@ class BaseModProvider {
   const QString& color() const noexcept { return m_color; }
   const QString& path() const noexcept { return m_path; }
 
-  // `metadataCache` serves this call only; null parses everything.
+  // `metadataCache` serves this call only; null parses everything. `batch`
+  // shares directory scans with providers discovered as part of the same
+  // refresh; null gives this call a private batch, so it always scans fresh.
   QCoro::Task<Result<ModMap>> discover(
       QString targetVersion, Profiler* timer = nullptr,
-      MetadataCacheStore* metadataCache = nullptr, bool forceReparse = false);
+      MetadataCacheStore* metadataCache = nullptr, bool forceReparse = false,
+      ScanBatch* batch = nullptr);
 
  protected:
   // The mod directories this provider offers. Blocking: runs on the thread
   // pool.
-  virtual QList<ModDirectory> scanDirectories() const = 0;
+  virtual QList<ModDirectory> scanDirectories(ScanBatch& batch) const = 0;
 
   // Loads metadata for `dirs`, using the cache where entries are still valid.
   QCoro::Task<Result<ModMap>> loadMods(QList<ModDirectory> dirs,

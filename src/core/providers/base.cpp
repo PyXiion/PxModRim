@@ -2,6 +2,8 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <filesystem>
+#include <system_error>
 
 #include <spdlog/spdlog.h>
 
@@ -12,19 +14,12 @@ namespace px::modrim::providers {
 
 namespace {
 
-QList<ModCandidate> statCandidates(const QList<ModDirectory>& dirs) {
-  QList<ModCandidate> candidates;
-  candidates.reserve(dirs.size());
-  for (const ModDirectory& dir : dirs) {
-    const QFileInfo info(dir.aboutXmlPath);
-    if (!info.exists()) {
-      continue;
-    }
-    candidates.append(ModCandidate{
-        dir.modPath, dir.aboutXmlPath,
-        info.lastModified().toMSecsSinceEpoch() / 1000.0, info.size()});
-  }
-  return candidates;
+std::filesystem::path toFsPath(const QString& path) {
+  return QFileInfo(path).filesystemFilePath();
+}
+
+QString fromFsPath(const std::filesystem::path& path) {
+  return QDir::fromNativeSeparators(QFileInfo(path).filePath());
 }
 
 Result<ParsedMod> parseOne(const ModCandidate& candidate,
@@ -39,24 +34,58 @@ Result<ParsedMod> parseOne(const ModCandidate& candidate,
 
 }  // namespace
 
-QList<ModDirectory> scanModDirectory(const QString& modsPath) {
-  const QFileInfo root(modsPath);
-  if (!root.exists() || !root.isDir()) {
+QList<ModDirectory> scanModDirectory(const QString& modsPath,
+                                     bool classifyPublishedFileId) {
+  std::error_code ec;
+  const std::filesystem::path rootFs = toFsPath(modsPath);
+  if (!std::filesystem::is_directory(rootFs, ec)) {
     spdlog::warn("Mod directory not found: {}", modsPath.toStdString());
     return {};
   }
 
   QList<ModDirectory> found;
-  const QDir dir(modsPath);
-  const QFileInfoList entries =
-      dir.entryInfoList(QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot);
-  for (const QFileInfo& entry : entries) {
-    const QString modPath = dir.filePath(entry.fileName());
-    if (const auto aboutXml = findAboutXml(modPath)) {
-      found.append(ModDirectory{modPath, *aboutXml});
+  std::filesystem::directory_iterator entry(
+      rootFs, std::filesystem::directory_options::skip_permission_denied, ec);
+  const std::filesystem::directory_iterator end;
+  while (!ec && entry != end) {
+    std::error_code entryEc;
+    if (entry->is_directory(entryEc)) {
+      const QString modPath = fromFsPath(entry->path());
+      if (const auto about = findAboutXmlFile(modPath)) {
+        bool hasPublishedFileId = false;
+        if (classifyPublishedFileId) {
+          std::error_code existsEc;
+          hasPublishedFileId = std::filesystem::exists(
+              entry->path() / "About" / "PublishedFileId.txt", existsEc);
+        }
+        found.append(ModDirectory{modPath, about->path, about->mtime,
+                                  about->size, hasPublishedFileId});
+      }
     }
+    entry.increment(ec);
   }
   return found;
+}
+
+QList<ModDirectory> ScanBatch::scan(const QString& path) {
+  std::shared_ptr<PathScan> entry;
+  {
+    QMutexLocker locker(&m_mutex);
+    const auto found = m_scans.find(path);
+    if (found == m_scans.end()) {
+      entry = std::make_shared<PathScan>();
+      m_scans.insert(path, entry);
+    } else {
+      entry = *found;
+    }
+  }
+
+  QMutexLocker locker(&entry->mutex);
+  if (!entry->done) {
+    entry->mods = scanModDirectory(path, true);
+    entry->done = true;
+  }
+  return entry->mods;
 }
 
 BaseModProvider::BaseModProvider(QString providerId, QString color,
@@ -68,7 +97,7 @@ BaseModProvider::BaseModProvider(QString providerId, QString color,
 
 QCoro::Task<Result<ModMap>> BaseModProvider::discover(
     QString targetVersion, Profiler* timer, MetadataCacheStore* metadataCache,
-    bool forceReparse) {
+    bool forceReparse, ScanBatch* batch) {
   Profiler ownTimer;
   Profiler& tm = timer ? *timer : ownTimer;
 
@@ -77,8 +106,13 @@ QCoro::Task<Result<ModMap>> BaseModProvider::discover(
   QList<ModDirectory> dirs;
   {
     auto scope = tm("scan_dir");
-    dirs = co_await runOnPool<QList<ModDirectory>>(
-        nullptr, [this] { return scanDirectories(); });
+    dirs = co_await runOnPool<QList<ModDirectory>>(nullptr, [this, batch]() {
+      if (batch) {
+        return scanDirectories(*batch);
+      }
+      ScanBatch ownBatch;
+      return scanDirectories(ownBatch);
+    });
   }
 
   auto discovered = co_await loadMods(std::move(dirs), std::move(targetVersion),
@@ -93,9 +127,12 @@ QCoro::Task<Result<ModMap>> BaseModProvider::discover(
 QCoro::Task<Result<ModMap>> BaseModProvider::loadMods(
     QList<ModDirectory> dirs, QString targetVersion, Profiler& timer,
     MetadataCacheStore* metadataCache, bool forceReparse) {
-  const QList<ModCandidate> candidates =
-      co_await runOnPool<QList<ModCandidate>>(
-          nullptr, [dirs = std::move(dirs)] { return statCandidates(dirs); });
+  QList<ModCandidate> candidates;
+  candidates.reserve(dirs.size());
+  for (const ModDirectory& dir : dirs) {
+    candidates.append(
+        ModCandidate{dir.modPath, dir.aboutXmlPath, dir.mtime, dir.size});
+  }
 
   ModMap result;
   QList<ModCandidate> missing;

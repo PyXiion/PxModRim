@@ -9,7 +9,7 @@ CoreModProvider::CoreModProvider(QString gamePath)
     : BaseModProvider(QStringLiteral("core"), QStringLiteral("#e67e22"),
                       std::move(gamePath)) {}
 
-QList<ModDirectory> CoreModProvider::scanDirectories() const {
+QList<ModDirectory> CoreModProvider::scanDirectories(ScanBatch&) const {
   const QString dataDir = QDir(path()).filePath(QStringLiteral("Data"));
   if (!QFileInfo::exists(dataDir)) {
     return {};

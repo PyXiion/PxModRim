@@ -1,5 +1,7 @@
 #pragma once
 
+#include <QThreadPool>
+
 #include "core/providers/base.hpp"
 
 namespace px::modrim::providers {
@@ -12,7 +14,7 @@ class FolderModProvider final : public BaseModProvider {
                     bool hasPublishedFileId, QThreadPool* pool = nullptr);
 
  protected:
-  QList<ModDirectory> scanDirectories() const override;
+  QList<ModDirectory> scanDirectories(ScanBatch& batch) const override;
 
  private:
   bool m_hasPublishedFileId;
