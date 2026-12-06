@@ -11,6 +11,11 @@ Button {
     // Name from the image://icons provider; icon-only when text is empty.
     property string iconName: ""
     property real iconRotation: 0
+    // Per-corner override, so joined buttons can square off their seam.
+    property real topLeftRadius: Theme.radiusMd
+    property real topRightRadius: Theme.radiusMd
+    property real bottomLeftRadius: Theme.radiusMd
+    property real bottomRightRadius: Theme.radiusMd
 
     readonly property bool isPrimary: variant === "primary"
     readonly property bool isSuccess: variant === "success"
@@ -115,7 +120,10 @@ Button {
     background: Rectangle {
         implicitWidth: 32
         implicitHeight: 32
-        radius: Theme.radiusMd
+        topLeftRadius: control.topLeftRadius
+        topRightRadius: control.topRightRadius
+        bottomLeftRadius: control.bottomLeftRadius
+        bottomRightRadius: control.bottomRightRadius
         opacity: control.enabled ? 1 : Theme.disabledOpacity
         color: {
             if (control.isPrimary)

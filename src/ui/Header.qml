@@ -198,6 +198,7 @@ Rectangle {
         // ── Profile quick-switcher ──
         Rectangle {
             id: profilePill
+            visible: !!(root.c && typeof root.c.requestProfiles === "function")
             Layout.preferredHeight: 28
             Layout.preferredWidth: profileRow.implicitWidth + 20
             radius: Theme.radiusPill
@@ -343,9 +344,12 @@ Rectangle {
         }
 
         Row {
-            spacing: 1
+            spacing: -1
 
             PxButton {
+                topRightRadius: 0
+                bottomRightRadius: 0
+                z: hovered || visualFocus ? 1 : 0
                 iconName: "refresh"
                 ToolTip.text: "Refresh mods (F5)"
                 onClicked: if (root.c) root.c.refresh()
@@ -353,6 +357,9 @@ Rectangle {
 
             PxButton {
                 id: refreshChevron
+                topLeftRadius: 0
+                bottomLeftRadius: 0
+                z: hovered || visualFocus ? 1 : 0
                 iconName: "chevron-down"
                 implicitWidth: 24
                 ToolTip.text: "Refresh options"
@@ -371,9 +378,13 @@ Rectangle {
 
         // ── Launch split-button ──
         Row {
-            spacing: 1
+            spacing: -1
 
             PxButton {
+                id: playBtn
+                topRightRadius: 0
+                bottomRightRadius: 0
+                z: hovered || visualFocus ? 1 : 0
                 variant: "success"
                 iconName: "play"
                 text: root.launchLabel
@@ -386,11 +397,23 @@ Rectangle {
             PxButton {
                 id: strategyChevron
                 objectName: "launchStrategyButton"
+                topLeftRadius: 0
+                bottomLeftRadius: 0
+                z: hovered || visualFocus ? 1 : 0
                 variant: "success"
                 iconName: "chevron-down"
                 implicitWidth: 24
                 ToolTip.text: "Launch strategy"
                 onClicked: root.openStrategyMenu()
+
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 1
+                    height: 18
+                    color: Qt.rgba(0, 0, 0, 0.24)
+                    visible: !playBtn.hovered && !strategyChevron.hovered
+                }
             }
         }
 

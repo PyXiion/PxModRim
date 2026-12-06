@@ -87,6 +87,7 @@ QPushButton {
     font-weight: 500;
 }
 QPushButton#appBtn,
+QPushButton#organizerRulesButton,
 QPushButton#primaryAction {
     padding: 6px 14px;
     min-height: 18px;

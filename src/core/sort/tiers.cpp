@@ -62,7 +62,8 @@ void applyClosure(QHash<PackageId, TierAssignment>& assignments,
   }
 
   for (std::size_t head = 0; head < queue.size(); ++head) {
-    const Pending& item = queue[head];
+    // By value: push_back below may reallocate and invalidate a reference.
+    const Pending item = queue[head];
     if (auto it = assignments.find(item.pid); it != assignments.end()) {
       if (!onlyFromTier2 || it->tier == Tier::kTier2) {
         it->tier = tier;

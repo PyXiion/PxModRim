@@ -215,3 +215,76 @@ TEST_CASE("analyze_tiers distinguishes configured and community tier 1") {
   CHECK(late.tier == Tier::kTier3);
   CHECK(late.reason == TierReason::kCommunityLoadLast);
 }
+
+TEST_CASE(
+    "analyze_tiers keeps every fan-out node when the closure queue "
+    "reallocates") {
+  // Each root fans out to 12 nodes, so the BFS queue reallocates several times
+  // while the current node is still being processed.
+  constexpr int kFanOut = 12;
+  QSet<PackageId> canonical;
+  PackageGraph deps;
+  PackageGraph revDeps;
+  TierConfig config;
+
+  const auto node = [](const QString& prefix, int index) {
+    return pid(QStringLiteral("%1_%2").arg(prefix).arg(index, 2, 10,
+                                                       QLatin1Char('0')));
+  };
+  const auto addFanOut = [&](PackageGraph& graph, const QString& root,
+                             const QString& prefix) {
+    const PackageId rootPid = node(root, 0);
+    canonical.insert(rootPid);
+    graph.insert(rootPid, {});
+    for (int i = 1; i <= kFanOut; ++i) {
+      const PackageId child = node(prefix, i);
+      canonical.insert(child);
+      graph.insert(child, {});
+      graph[rootPid].insert(child);
+    }
+    return rootPid;
+  };
+
+  const PackageId root0 =
+      addFanOut(deps, QStringLiteral("root0"), QStringLiteral("dep0"));
+  const PackageId root1 =
+      addFanOut(deps, QStringLiteral("root1"), QStringLiteral("dep1"));
+  const PackageId root3 =
+      addFanOut(revDeps, QStringLiteral("root3"), QStringLiteral("dependent3"));
+  config.tier_0 = {root0};
+  config.tier_1 = {root1};
+  const QSet<PackageId> loadLast{root3};
+
+  const auto analysis =
+      analyzeTiers(canonical, deps, revDeps, {}, loadLast, config);
+
+  CHECK(analysis.assignments.size() == 3 * (kFanOut + 1));
+
+  const auto checkNode = [&](const PackageId& subject, Tier tier,
+                             TierReason reason,
+                             const std::optional<PackageId>& anchor) {
+    const auto assigned = analysis.assignments.constFind(subject);
+    REQUIRE(assigned != analysis.assignments.cend());
+    CHECK(assigned.value().tier == tier);
+    CHECK(assigned.value().reason == reason);
+    CHECK(assigned.value().anchor == anchor);
+  };
+
+  checkNode(root0, Tier::kTier0, TierReason::kTierConfig, std::nullopt);
+  for (int i = 1; i <= kFanOut; ++i) {
+    checkNode(node(QStringLiteral("dep0"), i), Tier::kTier0,
+              TierReason::kPulledByDependency, root0);
+  }
+
+  checkNode(root1, Tier::kTier1, TierReason::kTierConfig, std::nullopt);
+  for (int i = 1; i <= kFanOut; ++i) {
+    checkNode(node(QStringLiteral("dep1"), i), Tier::kTier1,
+              TierReason::kPulledByDependency, root1);
+  }
+
+  checkNode(root3, Tier::kTier3, TierReason::kCommunityLoadLast, std::nullopt);
+  for (int i = 1; i <= kFanOut; ++i) {
+    checkNode(node(QStringLiteral("dependent3"), i), Tier::kTier3,
+              TierReason::kPushedByDependent, root3);
+  }
+}
