@@ -58,54 +58,59 @@ Rectangle {
         interactive: false
     }
     component CatalogGrid: InlineGrid {
+        property var panelObj: null
         minCellWidth: 230
         cellHeight: 312
         delegate: CatalogCard {
-            viewController: root.panelObj
+            viewController: panelObj
             width: GridView.view.cellWidth - 12
             height: GridView.view.cellHeight - 12
         }
     }
     component CollectionGrid: InlineGrid {
+        property var panelObj: null
         minCellWidth: 400
         cellHeight: 162
         delegate: CollectionBanner {
-            viewController: root.panelObj
+            viewController: panelObj
             width: GridView.view.cellWidth - 12
             height: GridView.view.cellHeight - 12
         }
     }
     component ListingHeader: Item {
+        property var panelObj: null
         height: pageHeading.implicitHeight + 16
-        Heading { id: pageHeading; width: parent.width; text: root.panelObj.tab }
+        Heading { id: pageHeading; width: parent.width; text: panelObj ? panelObj.tab : "" }
     }
     component ListingFooter: ColumnLayout {
         required property var listing
+        property var panelObj: null
         height: implicitHeight
         spacing: 12
         Copy {
-            visible: !root.panelObj.busy && !root.panelObj.error && listing.count === 0
-            text: root.panelObj.tab === "Installed" ? "No installed Workshop mods were found."
-                : root.panelObj.tab === "Favourites" ? (root.panelObj.searchQuery ? "No favourite matches this search." : "No favourites yet. Star a collection to keep it here.")
+            visible: !panelObj.busy && !panelObj.error && listing.count === 0
+            text: panelObj.tab === "Installed" ? "No installed Workshop mods were found."
+                : panelObj.tab === "Favourites" ? (panelObj.searchQuery ? "No favourite matches this search." : "No favourites yet. Star a collection to keep it here.")
                 : "No matching items. Try another search or filter."
         }
         PxButton {
             Layout.alignment: Qt.AlignHCenter
             text: "Load more"
             visible: listing.hasMore
-            enabled: !root.panelObj.busy
-            onClicked: root.panelObj.loadMore()
+            enabled: !panelObj.busy
+            onClicked: panelObj.loadMore()
         }
         Item { implicitHeight: 12 }
     }
     component ListingGrid: CardGrid {
         id: grid
         property var listing
+        property var panelObj: null
         Layout.fillWidth: true
         Layout.fillHeight: true
         ScrollBar.vertical: PxScrollBar {}
-        header: ListingHeader { width: grid.width }
-        footer: ListingFooter { width: grid.width; listing: grid.listing }
+        header: ListingHeader { width: grid.width; panelObj: grid.panelObj }
+        footer: ListingFooter { width: grid.width; listing: grid.listing; panelObj: grid.panelObj }
     }
 
     ColumnLayout {
@@ -294,17 +299,24 @@ Rectangle {
                         Heading { text: "Collections" }
                         PxButton { text: "Browse all"; variant: "ghost"; onClicked: root.panelObj.selectTab("Collections") }
                     }
-                    CollectionGrid { model: visible ? collectionsObj : null }
+                    CollectionGrid {
+                        panelObj: root.panelObj
+                        model: visible ? collectionsObj : null
+                    }
                     RowLayout {
                         Heading { text: "Popular mods" }
                         PxButton { text: "Browse all"; variant: "ghost"; onClicked: root.panelObj.selectTab("Mods") }
                     }
-                    CatalogGrid { model: visible ? modsObj : null }
+                    CatalogGrid {
+                        panelObj: root.panelObj
+                        model: visible ? modsObj : null
+                    }
                 }
             }
         }
         ListingGrid {
             objectName: "listingScroll"
+            panelObj: root.panelObj
             readonly property bool listingTab: root.panelObj.configured && root.panelObj.tab === "Mods"
             visible: !root.panelObj.hasDetail && listingTab
             minCellWidth: 230
@@ -319,6 +331,7 @@ Rectangle {
         }
         ListingGrid {
             objectName: "collectionsScroll"
+            panelObj: root.panelObj
             readonly property bool listingTab: root.panelObj.configured && (root.panelObj.tab === "Collections" || root.panelObj.tab === "Favourites")
             visible: !root.panelObj.hasDetail && listingTab
             minCellWidth: 400
@@ -333,6 +346,7 @@ Rectangle {
         }
         ListingGrid {
             objectName: "installedScroll"
+            panelObj: root.panelObj
             readonly property bool active: root.panelObj.configured && root.panelObj.tab === "Installed"
             visible: !root.panelObj.hasDetail && active
             minCellWidth: 340

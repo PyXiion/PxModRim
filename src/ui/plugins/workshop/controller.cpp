@@ -1,5 +1,6 @@
 #include "ui/plugins/workshop/controller.hpp"
 
+#include <QApplication>
 #include <QCryptographicHash>
 #include <QDesktopServices>
 #include <QJsonArray>
@@ -38,6 +39,9 @@ WorkshopCatalog& catalogOf(CoreContext& ctx) {
   return *static_cast<WorkshopCatalog*>(
       ctx.plugins().get(QStringLiteral("workshop_catalog")));
 }
+// The widget shell still owns the activation dialog until M3. A pure-QML shell
+// has no QWidget active window, so this stays null there.
+QWidget* dialogParent() { return QApplication::activeWindow(); }
 }  // namespace
 
 WorkshopController::WorkshopController(CoreContext& ctx, AppContext& app,
@@ -479,11 +483,12 @@ QCoro::Task<void> WorkshopController::toggleActivationAsync(QString itemId) {
     if (m_ctx.activeUuids().contains(it.key())) active.append(it.key());
   }
   if (copies.isEmpty()) co_return;
+  auto* parent = dialogParent();
   if (active.isEmpty()) {
     const QStringList only{copies.front()};
-    co_await applyActivation(m_ctx, nullptr, only, QStringList{});
+    co_await applyActivation(m_ctx, parent, only, QStringList{});
   } else {
-    co_await applyActivation(m_ctx, nullptr, QStringList{}, active);
+    co_await applyActivation(m_ctx, parent, QStringList{}, active);
   }
 }
 QCoro::Task<void> WorkshopController::toggleCollectionAsync(bool only) {
@@ -501,10 +506,11 @@ QCoro::Task<void> WorkshopController::toggleCollectionAsync(bool only) {
                (!only && allActive && m_packIds.contains(*id))))
       disable.append(uuid);
   }
+  auto* parent = dialogParent();
   if (!only && allActive)
-    co_await applyActivation(m_ctx, nullptr, QStringList{}, disable);
+    co_await applyActivation(m_ctx, parent, QStringList{}, disable);
   else
-    co_await applyActivation(m_ctx, nullptr, *copies, disable);
+    co_await applyActivation(m_ctx, parent, *copies, disable);
 }
 QCoro::Task<void> WorkshopController::downloadItemAsync(QString itemId,
                                                         QString kind) {
