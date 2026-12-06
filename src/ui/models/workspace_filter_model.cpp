@@ -315,6 +315,7 @@ void WorkspaceFilterModel::rebuild() {
       entry.section = folders;
       entry.icon = QStringLiteral("folder");
       entry.iconColor = dim;
+      // Same set folderUuids() returns, without a second tree walk.
       entry.count = row.value(QStringLiteral("count")).toInt();
       next.push_back(std::move(entry));
     }
@@ -332,8 +333,7 @@ void WorkspaceFilterModel::rebuild() {
       entry.section = tags;
       entry.icon = QStringLiteral("tag");
       entry.iconColor = row.value(QStringLiteral("color")).toString();
-      entry.count =
-          static_cast<int>(intersect(m_grouping->tagUuids(id), m_mods).size());
+      entry.count = row.value(QStringLiteral("count")).toInt();
       next.push_back(std::move(entry));
     }
   }

@@ -110,9 +110,15 @@ QVariantList OrganizerGroupingBridge::tagRows() const {
   QVariantList rows;
   if (!m_service.ready()) return rows;
   const auto& state = m_service.state();
+  // Count only discovered mods, matching tagUuids() and the core sidebar: a
+  // package id left in the database by a removed mod has no row to filter.
   QHash<qint64, int> counts;
-  for (auto it = state.modTags.cbegin(); it != state.modTags.cend(); ++it)
-    for (const qint64 tagId : it.value()) counts[tagId] += 1;
+  const auto& mods = m_ctx.allMods();
+  for (auto it = mods.cbegin(); it != mods.cend(); ++it) {
+    const auto pid = modPackageId(**it);
+    if (!pid) continue;
+    for (const qint64 tagId : state.modTags.value(*pid)) counts[tagId] += 1;
+  }
   for (const Tag& tag : sortedTags(state)) {
     rows.append(QVariantMap{
         {QStringLiteral("id"), tag.id},
