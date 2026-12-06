@@ -3,39 +3,68 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import PxModRim
 
+// Slim window header: draggable background, compact logo easter egg, active
+// profile switcher, centered download/task progress, primary mod actions and
+// inline frameless window controls.
 Rectangle {
     id: root
-    height: 80
-    color: Theme.elevate1
-    property var controller: headerController
+
+    property var controller: typeof headerController !== "undefined"
+                             ? headerController : null
     property var launchStrategyMenu: null
+
+    readonly property var c: controller
+    readonly property bool unsaved: c && c.unsavedChanges === true
+    readonly property bool busy: c && c.downloadsBusy === true
+    readonly property bool progressShown: c ? c.downloadsProgressShown !== false : true
+    readonly property string task: c && c.taskText ? c.taskText : ""
+    readonly property bool frameless: c ? c.isFrameless !== false : true
+    readonly property string launchLabel: {
+        if (!c)
+            return "Play"
+        if (c.launchState === "launching")
+            return "Launching…"
+        if (c.launchState === "running")
+            return "Running"
+        return "Play"
+    }
+
+    implicitHeight: 58
+    color: Theme.elevate1
+
+    function profileName() {
+        return c && c.activeProfileName ? c.activeProfileName : "Default"
+    }
 
     function openStrategyMenu() {
         if (!launchStrategyMenu)
             launchStrategyMenu = strategyMenuComponent.createObject(root)
         if (launchStrategyMenu)
-            launchStrategyMenu.popup(chevronBtn, 0, chevronBtn.height + 4)
+            launchStrategyMenu.popup(strategyChevron, 0, strategyChevron.height)
     }
 
     RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: 16
-        anchors.rightMargin: 16
+        anchors.leftMargin: 12
+        anchors.rightMargin: 8
+        anchors.topMargin: 8
         anchors.bottomMargin: 8
-        spacing: 12
+        spacing: 8
 
         // ── Logo (easter egg: poke it) ──
         Item {
             id: logoBox
-            z: 10
-            Layout.preferredWidth: 128
+            z: 2
+            Layout.preferredWidth: 42
             Layout.fillHeight: true
 
             property int pokes: 0
             property string currentLogo: Theme.logoSource
 
             function swapLogo() {
-                var others = Theme.logoVariants.filter(function (u) { return u !== currentLogo })
+                const others = Theme.logoVariants.filter(function (u) {
+                    return u !== currentLogo
+                })
                 if (others.length > 0)
                     currentLogo = others[Math.floor(Math.random() * others.length)]
             }
@@ -57,7 +86,9 @@ Rectangle {
                 source: logoBox.currentLogo
                 fillMode: Image.PreserveAspectFit
                 scale: logoArea.pressed ? 0.92 : logoArea.containsMouse ? 1.08 : 1.0
-                Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                Behavior on scale {
+                    NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+                }
 
                 transform: Rotation {
                     id: flip
@@ -96,6 +127,8 @@ Rectangle {
                 height: logo.paintedHeight
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
+                ToolTip.text: root.c ? "PxModRim v" + root.c.appVersion : ""
+                ToolTip.visible: containsMouse && ToolTip.text.length > 0
                 onClicked: {
                     logoBox.pokes += 1
                     pokeReset.restart()
@@ -103,7 +136,8 @@ Rectangle {
                         bubble.show("Fine. Have a crab. 🦀")
                         logoBox.pokes = 0
                     } else {
-                        bubble.show(logoBox.quips[Math.min(logoBox.pokes - 1, logoBox.quips.length - 1)])
+                        bubble.show(logoBox.quips[Math.min(
+                                        logoBox.pokes - 1, logoBox.quips.length - 1)])
                     }
                     spin.restart()
                 }
@@ -114,7 +148,6 @@ Rectangle {
                 active: false
                 anchors.left: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                z: 10
 
                 function show(message) {
                     active = true
@@ -123,11 +156,13 @@ Rectangle {
 
                 sourceComponent: Rectangle {
                     id: speech
+
                     function show(message) {
                         bubbleText.text = message
                         opacity = 1
                         bubbleFade.restart()
                     }
+
                     width: bubbleText.implicitWidth + 20
                     height: bubbleText.implicitHeight + 12
                     radius: Theme.radiusXs
@@ -143,209 +178,250 @@ Rectangle {
                         color: Theme.textMain
                         font.pixelSize: Theme.fontSizeSm
                         font.family: Theme.fontFamily
+                        textFormat: Text.PlainText
                     }
 
                     SequentialAnimation {
                         id: bubbleFade
                         PauseAnimation { duration: 1400 }
-                        NumberAnimation { target: speech; property: "opacity"; to: 0; duration: 300 }
+                        NumberAnimation {
+                            target: speech
+                            property: "opacity"
+                            to: 0
+                            duration: 300
+                        }
                     }
                 }
             }
         }
 
+        // ── Profile quick-switcher ──
+        Rectangle {
+            id: profilePill
+            Layout.preferredHeight: 28
+            Layout.preferredWidth: profileRow.implicitWidth + 20
+            radius: Theme.radiusPill
+            color: profileArea.containsMouse ? Theme.elevate4 : Theme.elevate3
+            border.width: 1
+            border.color: profileArea.containsMouse ? Theme.primary : Theme.border
 
-        // ── Text column ──
-        ColumnLayout {
-            Layout.alignment: Qt.AlignVCenter
-            spacing: 0
-
-            Text {
-                text: "RimWorld Mod Manager"
-                color: Theme.textMuted
-                font.pixelSize: Theme.fontSizeXs
-                font.family: Theme.fontFamily
+            Behavior on color {
+                ColorAnimation { duration: 100 }
             }
 
-            Text {
-                text: "v" + root.controller.appVersion
-                color: Theme.textDim
-                font.pixelSize: Theme.fontSizeXs
-                font.family: Theme.fontFamily
-            }
-        }
-
-        // ── Workshop progress (centre; idle = empty) ──
-        Item {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-
-            ColumnLayout {
-                id: downloadsProgress
-                visible: root.controller.downloadsBusy && root.controller.downloadsProgressShown
+            Row {
+                id: profileRow
                 anchors.centerIn: parent
-                width: Math.min(parent.width, 360)
                 spacing: 6
 
-                Text {
-                    Layout.fillWidth: true
-                    horizontalAlignment: Text.AlignHCenter
-                    text: root.controller.downloadsText
-                    color: Theme.textMuted
-                    elide: Text.ElideRight
-                    font.pixelSize: Theme.fontSizeSm
-                    font.family: Theme.fontFamily
+                Image {
+                    width: 14
+                    height: 14
+                    y: (parent.height - height) / 2
+                    sourceSize.width: 14
+                    sourceSize.height: 14
+                    source: "image://icons/mods?color=" + encodeURIComponent(Theme.textMuted)
                 }
-
-                PxProgressBar {
-                    Layout.fillWidth: true
-                    from: 0
-                    to: Math.max(root.controller.downloadsTotal, 1)
-                    value: root.controller.downloadsValue
-                    indeterminate: root.controller.downloadsTotal <= 0
-                }
-            }
-
-            ColumnLayout {
-                visible: !downloadsProgress.visible && root.controller.taskText !== ""
-                anchors.centerIn: parent
-                width: Math.min(parent.width, 360)
-                spacing: 6
 
                 Text {
-                    Layout.fillWidth: true
-                    horizontalAlignment: Text.AlignHCenter
-                    text: root.controller.taskText
-                    color: Theme.textMuted
+                    width: Math.min(implicitWidth, 132)
+                    text: root.profileName()
+                    textFormat: Text.PlainText
                     elide: Text.ElideRight
-                    font.pixelSize: Theme.fontSizeSm
+                    color: Theme.textMain
                     font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fontSizeSm
+                    font.weight: Font.Medium
+                    verticalAlignment: Text.AlignVCenter
                 }
 
-                PxProgressBar {
-                    Layout.fillWidth: true
-                    indeterminate: true
+                Image {
+                    width: 10
+                    height: 10
+                    y: (parent.height - height) / 2
+                    sourceSize.width: 10
+                    sourceSize.height: 10
+                    source: "image://icons/chevron-down?color=" + encodeURIComponent(Theme.textMuted)
                 }
             }
 
             MouseArea {
-                anchors.fill: downloadsProgress
-                visible: downloadsProgress.visible
-                cursorShape: Qt.PointingHandCursor
-                onClicked: root.controller.openDownloads()
-                ToolTip.text: "Open Downloads"
-                ToolTip.visible: containsMouse
+                id: profileArea
+                anchors.fill: parent
                 hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                ToolTip.text: "Switch active profile"
+                ToolTip.visible: containsMouse
+                onClicked: if (root.c && root.c.requestProfiles)
+                               root.c.requestProfiles()
             }
         }
 
-        // ── Buttons column ──
-        ColumnLayout {
-            Layout.alignment: Qt.AlignVCenter
-            spacing: 8
+        // ── Centered progress / background task ──
+        Item {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
 
-            // Window controls (top row)
-            Row {
-                Layout.alignment: Qt.AlignRight
-                spacing: 6
-                visible: root.controller.isFrameless
+            Column {
+                anchors.centerIn: parent
+                width: Math.min(parent.width, 420)
+                spacing: 4
+                visible: (root.busy && root.progressShown) || root.task.length > 0
 
-                PxButton {
-                    variant: "ghost"
-                    iconName: "minimize"
-                    ToolTip.text: "Minimize"
-                    onClicked: root.controller.minimize()
+                Text {
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    text: root.busy && root.progressShown
+                          ? (root.c && root.c.downloadsText
+                             ? root.c.downloadsText : "Updating mods…")
+                          : root.task
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    color: Theme.textMuted
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fontSizeSm
                 }
 
-                PxButton {
-                    variant: "ghost"
-                    iconName: root.controller.maximized ? "restore" : "maximize"
-                    ToolTip.text: root.controller.maximized ? "Restore" : "Maximize"
-                    onClicked: root.controller.maximize()
-                }
-
-                PxButton {
-                    variant: "danger"
-                    iconName: "close"
-                    ToolTip.text: "Close"
-                    onClicked: root.controller.closeWindow()
+                PxProgressBar {
+                    width: parent.width
+                    visible: root.busy || root.task.length > 0
+                    from: 0
+                    to: Math.max(root.c ? root.c.downloadsTotal : 1, 1)
+                    value: root.c ? root.c.downloadsValue : 0
+                    indeterminate: !root.busy || !root.c || root.c.downloadsTotal <= 0
                 }
             }
 
-            // Action buttons (bottom row)
-            Row {
-                Layout.alignment: Qt.AlignRight
-                spacing: 6
+            MouseArea {
+                anchors.fill: parent
+                enabled: root.busy && root.progressShown
+                hoverEnabled: enabled
+                cursorShape: Qt.PointingHandCursor
+                onClicked: if (root.c) root.c.openDownloads()
+                ToolTip.text: "Open Downloads"
+                ToolTip.visible: containsMouse
+            }
+        }
 
-                PxButton {
-                    iconName: "save"
-                    iconColor: root.controller.unsavedChanges ? Theme.warning : "transparent"
-                    ToolTip.text: root.controller.tooltips.save || "Save"
-                    onClicked: root.controller.save()
+        // ── Mod actions ──
+        Item {
+            Layout.preferredWidth: saveButton.implicitWidth
+            Layout.preferredHeight: saveButton.implicitHeight
 
-                    Rectangle {
-                        visible: root.controller.unsavedChanges
-                        width: 8; height: 8
-                        radius: Theme.radiusXs
-                        color: Theme.warning
-                        border.width: 2
-                        border.color: Theme.elevate3
-                        anchors.top: parent.top
-                        anchors.right: parent.right
-                        anchors.topMargin: 4
-                        anchors.rightMargin: 4
-                    }
-                }
+            PxButton {
+                id: saveButton
+                anchors.fill: parent
+                text: "Save"
+                iconName: "save"
+                variant: root.unsaved ? "primary" : "secondary"
+                iconColor: root.unsaved ? Theme.warning : "transparent"
+                ToolTip.text: "Save mod list (Ctrl+S)"
+                onClicked: if (root.c) root.c.save()
+            }
 
-                PxButton {
-                    variant: "primary"
-                    iconName: "sort"
-                    ToolTip.text: root.controller.tooltips.sort || "Auto-sort"
-                    onClicked: root.controller.autoSort()
-                }
+            Rectangle {
+                visible: root.unsaved
+                width: 7
+                height: 7
+                radius: width / 2
+                color: Theme.warning
+                border.width: 1
+                border.color: Theme.elevate1
+                anchors.top: parent.top
+                anchors.right: parent.right
+                anchors.topMargin: 3
+                anchors.rightMargin: 3
+            }
+        }
 
-                PxButton {
-                    iconName: "refresh"
-                    ToolTip.text: root.controller.tooltips.refresh || "Refresh"
-                    onClicked: root.controller.refresh()
-                }
+        PxButton {
+            text: "Sort"
+            iconName: "sort"
+            variant: "primary"
+            ToolTip.text: "Auto-sort mods"
+            onClicked: if (root.c) root.c.autoSort()
+        }
 
-                PxButton {
-                    visible: root.controller.downloadsAvailable
-                    variant: root.controller.downloadsBusy ? "danger" : "secondary"
-                    iconName: root.controller.downloadsBusy ? "close" : "download"
-                    ToolTip.text: root.controller.downloadsBusy ? "Stop download" : (root.controller.tooltips.update_mods || "Update downloaded mods")
-                    onClicked: root.controller.updateMods()
-                }
+        Row {
+            spacing: 1
 
-                // ── Launch split-button ──
-                Row {
-                    spacing: 1
+            PxButton {
+                iconName: "refresh"
+                ToolTip.text: "Refresh mods (F5)"
+                onClicked: if (root.c) root.c.refresh()
+            }
 
-                    PxButton {
-                        variant: "success"
-                        iconName: "play"
-                        text: root.controller.launchState === "launching" ? "Launching\u2026"
-                            : root.controller.launchState === "running" ? "Running" : "Play"
-                        enabled: root.controller.launchState === "idle"
-                        ToolTip.text: root.controller.launchState === "running" ? "Game is running" : "Launch game"
-                        onClicked: root.controller.launch()
-                    }
+            PxButton {
+                id: refreshChevron
+                iconName: "chevron-down"
+                implicitWidth: 24
+                ToolTip.text: "Refresh options"
+                onClicked: refreshMenu.popup(refreshChevron, 0, refreshChevron.height)
+            }
+        }
 
-                    PxButton {
-                        id: chevronBtn
-                        objectName: "launchStrategyButton"
-                        variant: "success"
-                        iconName: "chevron-down"
-                        ToolTip.text: "Launch strategy"
-                        onClicked: root.openStrategyMenu()
-                    }
-                }
+        PxButton {
+            visible: root.c && root.c.downloadsAvailable
+            variant: root.c && root.c.downloadsBusy ? "danger" : "secondary"
+            iconName: root.c && root.c.downloadsBusy ? "close" : "download"
+            ToolTip.text: root.c && root.c.downloadsBusy
+                          ? "Stop download" : "Update downloaded mods"
+            onClicked: if (root.c) root.c.updateMods()
+        }
+
+        // ── Launch split-button ──
+        Row {
+            spacing: 1
+
+            PxButton {
+                variant: "success"
+                iconName: "play"
+                text: root.launchLabel
+                enabled: !root.c || root.c.launchState === "idle"
+                ToolTip.text: root.c && root.c.launchState === "running"
+                              ? "Game is running" : "Launch game"
+                onClicked: if (root.c) root.c.launch()
+            }
+
+            PxButton {
+                id: strategyChevron
+                objectName: "launchStrategyButton"
+                variant: "success"
+                iconName: "chevron-down"
+                implicitWidth: 24
+                ToolTip.text: "Launch strategy"
+                onClicked: root.openStrategyMenu()
+            }
+        }
+
+        // ── Inline window controls ──
+        Row {
+            visible: root.frameless
+            spacing: 2
+
+            PxButton {
+                variant: "ghost"
+                iconName: "minimize"
+                ToolTip.text: "Minimize"
+                onClicked: if (root.c) root.c.minimize()
+            }
+
+            PxButton {
+                variant: "ghost"
+                iconName: root.c && root.c.maximized ? "restore" : "maximize"
+                ToolTip.text: root.c && root.c.maximized ? "Restore" : "Maximize"
+                onClicked: if (root.c) root.c.maximize()
+            }
+
+            PxButton {
+                variant: "danger"
+                iconName: "close"
+                ToolTip.text: "Close"
+                onClicked: if (root.c) root.c.closeWindow()
             }
         }
     }
 
-    // ── Dropdown menu (created on first open, children of root) ──
     Component {
         id: strategyMenuComponent
 
@@ -353,20 +429,33 @@ Rectangle {
             objectName: "launchStrategyMenu"
 
             Repeater {
-                model: root.controller.strategies
+                model: root.c ? root.c.strategies : []
 
                 PxMenuItem {
                     required property var modelData
                     text: modelData.label
                     checkable: true
-                    checked: root.controller.strategyIndex === modelData.index
-                    onTriggered: root.controller.setStrategy(modelData.index)
+                    checked: root.c && root.c.strategyIndex === modelData.index
+                    onTriggered: if (root.c) root.c.setStrategy(modelData.index)
                 }
             }
         }
     }
 
-    // ── Bottom border ──
+    PxMenu {
+        id: refreshMenu
+        objectName: "refreshMenu"
+
+        PxMenuItem {
+            text: "Refresh mods"
+            onTriggered: if (root.c) root.c.refresh()
+        }
+        PxMenuItem {
+            text: "Full mod rescan"
+            onTriggered: if (root.c && root.c.fullRescan) root.c.fullRescan()
+        }
+    }
+
     Rectangle {
         anchors.left: parent.left
         anchors.right: parent.right
@@ -375,14 +464,13 @@ Rectangle {
         color: Theme.border
     }
 
-    // ── Drag region (behind buttons, z: -1) ──
+    // Drag region, behind the interactive controls.
     MouseArea {
         anchors.fill: parent
         z: -1
         acceptedButtons: Qt.LeftButton
-        onPressed: root.controller.dragStarted()
-        onDoubleClicked: root.controller.maximize()
-
-        cursorShape: root.controller.isFrameless ? Qt.OpenHandCursor : Qt.ArrowCursor
+        onPressed: if (root.c) root.c.dragStarted()
+        onDoubleClicked: if (root.c) root.c.maximize()
+        cursorShape: root.frameless ? Qt.OpenHandCursor : Qt.ArrowCursor
     }
 }

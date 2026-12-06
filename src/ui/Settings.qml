@@ -28,7 +28,8 @@ Rectangle {
             confirmRunning: confirmRunning.checked,
             useAltIds: useAltIds.checked,
             checkMissing: checkMissing.checked,
-            useCommunity: useCommunity.checked
+            useCommunity: useCommunity.checked,
+            skipSortPreview: skipSortPreview.checked
         }
     }
 
@@ -153,6 +154,15 @@ Rectangle {
         anchors.fill: parent
         spacing: 0
 
+        ErrorBanner {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            Layout.rightMargin: 8
+            Layout.topMargin: 8
+            visible: typeof settings.errorMessage === "string" && settings.errorMessage.length > 0
+            text: visible ? settings.errorMessage : ""
+        }
+
         Rectangle {
             Layout.fillWidth: true
             implicitHeight: 41
@@ -188,8 +198,16 @@ Rectangle {
             ScrollView {
                 id: generalScroll
                 clip: true
-                contentWidth: availableWidth
-                ScrollBar.vertical: PxScrollBar {}
+                // Reserve the scrollbar band and position the bar explicitly:
+                // a ScrollView never places a ScrollBar supplied as
+                // ScrollBar.vertical.
+                contentWidth: availableWidth - Theme.scrollbarWidth
+                ScrollBar.vertical: PxScrollBar {
+                    x: generalScroll.mirrored ? 0 : generalScroll.width - width
+                    y: generalScroll.topPadding
+                    height: generalScroll.availableHeight
+                }
+                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
                 ColumnLayout {
                     width: generalScroll.availableWidth - 32
@@ -310,8 +328,13 @@ Rectangle {
             ScrollView {
                 id: sortingScroll
                 clip: true
-                contentWidth: availableWidth
-                ScrollBar.vertical: PxScrollBar {}
+                contentWidth: availableWidth - Theme.scrollbarWidth
+                ScrollBar.vertical: PxScrollBar {
+                    x: sortingScroll.mirrored ? 0 : sortingScroll.width - width
+                    y: sortingScroll.topPadding
+                    height: sortingScroll.availableHeight
+                }
+                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
                 ColumnLayout {
                     width: sortingScroll.availableWidth - 32
@@ -336,6 +359,11 @@ Rectangle {
                             text: "Use community rules database"
                             checked: root.initial.useCommunity
                         }
+                        PxCheckBox {
+                            id: skipSortPreview
+                            text: "Skip Auto-Sort diff preview"
+                            checked: root.initial.skipSortPreview === true
+                        }
                     }
 
                     Group {
@@ -343,10 +371,32 @@ Rectangle {
                         Text {
                             Layout.fillWidth: true
                             text: settings.communityStatus
+                            textFormat: Text.PlainText
                             wrapMode: Text.Wrap
                             color: Theme.textMuted
                             font.family: Theme.fontFamily
                             font.pixelSize: Theme.fontSizeMd
+                        }
+                        PxProgressBar {
+                            Layout.fillWidth: true
+                            visible: settings.communityBusy
+                                     && typeof settings.communityProgress === "number"
+                            from: 0
+                            to: Math.max(settings.communityProgressTotal || 100, 1)
+                            value: settings.communityProgress || 0
+                            indeterminate: !settings.communityProgressTotal
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            visible: settings.communityBusy
+                                     && typeof settings.communityProgressText === "string"
+                                     && settings.communityProgressText.length > 0
+                            text: visible ? settings.communityProgressText : ""
+                            textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
+                            color: Theme.textDim
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fontSizeXs
                         }
                         PxButton {
                             text: "Download or update"
@@ -360,6 +410,7 @@ Rectangle {
                         Text {
                             Layout.fillWidth: true
                             text: settings.cacheStatus
+                            textFormat: Text.PlainText
                             wrapMode: Text.Wrap
                             color: Theme.textMuted
                             font.family: Theme.fontFamily
@@ -380,8 +431,13 @@ Rectangle {
                     id: sectionScroll
                     required property var modelData
                     clip: true
-                    contentWidth: availableWidth
-                    ScrollBar.vertical: PxScrollBar {}
+                    contentWidth: availableWidth - Theme.scrollbarWidth
+                    ScrollBar.vertical: PxScrollBar {
+                        x: sectionScroll.mirrored ? 0 : sectionScroll.width - width
+                        y: sectionScroll.topPadding
+                        height: sectionScroll.availableHeight
+                    }
+                    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
                     ColumnLayout {
                         width: sectionScroll.availableWidth - 32

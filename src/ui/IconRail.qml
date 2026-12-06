@@ -2,10 +2,16 @@ import QtQuick
 import QtQuick.Layouts
 import PxModRim
 
+// Left navigation rail. `tabs` and `helpEntries` default to the legacy
+// context-property lists, so the widget shell and the pure-QML shell share the
+// same component. Collapsing is width-driven; a collapsed item shows its label
+// in a tooltip.
 Rectangle {
     id: root
-    color: Theme.elevate2
 
+    property var tabs: typeof railModel !== "undefined" ? railModel : []
+    property var helpEntries: typeof railHelpEntries !== "undefined"
+                              ? railHelpEntries : []
     property int currentIndex: 0
     property bool collapsed: root.width < Theme.railCollapseWidth
 
@@ -14,12 +20,16 @@ Rectangle {
     signal settingsRequested()
     signal helpActionRequested(string actionId)
 
+    color: Theme.elevate2
+
     component RailItem: Item {
         id: item
+
         property string iconName
         property string label
         property bool collapsed
         property bool active: false
+
         signal clicked()
         signal entered()
 
@@ -31,8 +41,8 @@ Rectangle {
             anchors.margins: 4
             radius: Theme.radiusMd
             color: item.active
-                ? Theme.elevate4
-                : (area.containsMouse ? Theme.elevate3 : "transparent")
+                   ? Theme.elevate4
+                   : (area.containsMouse ? Theme.elevate3 : "transparent")
 
             Behavior on color {
                 ColorAnimation { duration: 120; easing.type: Easing.OutCubic }
@@ -64,8 +74,9 @@ Rectangle {
                     Image {
                         anchors.centerIn: parent
                         source: "image://icons/" + item.iconName + "?color=" +
-                            encodeURIComponent(item.active ? Theme.primary : Theme.textMuted)
-                        sourceSize.width: 18; sourceSize.height: 18
+                                encodeURIComponent(item.active ? Theme.primary : Theme.textMuted)
+                        sourceSize.width: 18
+                        sourceSize.height: 18
                         fillMode: Image.PreserveAspectFit
                     }
                 }
@@ -91,12 +102,12 @@ Rectangle {
                 onClicked: item.clicked()
             }
 
-            Loader {
-                active: item.collapsed && area.containsMouse
-                sourceComponent: PxToolTip {
-                    visible: true
-                    text: item.label
-                }
+            PxToolTip {
+                parent: item
+                x: item.width + 8
+                y: (item.height - implicitHeight) / 2
+                visible: item.collapsed && area.containsMouse
+                text: item.label
             }
         }
 
@@ -115,7 +126,7 @@ Rectangle {
             Layout.fillHeight: true
             clip: true
             spacing: 4
-            model: railModel
+            model: root.tabs
             currentIndex: root.currentIndex
 
             delegate: RailItem {
@@ -125,12 +136,10 @@ Rectangle {
                 collapsed: root.collapsed
                 active: index === listView.currentIndex
                 onEntered: root.tabHovered(index)
-                onClicked: {
-                    root.currentIndex = index
-                    root.tabSelected(index)
-                }
+                onClicked: root.tabSelected(index)
             }
         }
+
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 1
@@ -154,7 +163,8 @@ Rectangle {
                 iconName: "help"
                 label: "Help"
                 collapsed: root.collapsed
-                onClicked: helpMenu.popup(helpButton, helpButton.width, helpButton.height - helpMenu.implicitHeight)
+                onClicked: helpMenu.popup(helpButton, helpButton.width,
+                                          helpButton.height - helpMenu.implicitHeight)
             }
         }
     }
@@ -164,7 +174,7 @@ Rectangle {
         objectName: "helpMenu"
 
         Repeater {
-            model: railHelpEntries
+            model: root.helpEntries
 
             PxMenuItem {
                 required property var modelData
