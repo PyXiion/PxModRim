@@ -1,6 +1,7 @@
 #include "ui/window/app_controller.hpp"
 
 #include <QApplication>
+#include <QCoreApplication>
 #include <QDesktopServices>
 #include <QDir>
 #include <QEvent>
@@ -10,6 +11,7 @@
 #include <QPointer>
 #include <QQmlContext>
 #include <QQmlEngine>
+#include <QScopeGuard>
 #include <QScreen>
 #include <QSettings>
 #include <algorithm>
@@ -81,7 +83,8 @@ AppController::AppController(CoreContext& ctx, AppContext& app,
     : QObject(parent),
       m_ctx(ctx),
       m_app(app),
-      m_engine(engine),
+      m_engine(&engine),
+      m_quit([] { QCoreApplication::quit(); }),
       m_viewSpecs(std::move(views)),
       m_viewControllers(m_viewSpecs.size(), nullptr),
       m_grouping(grouping),
@@ -203,6 +206,7 @@ AppController::AppController(CoreContext& ctx, AppContext& app,
         setDownloadsProgress(QStringLiteral("Updating mods…"), 0, 0);
       }
       setDownloadsBusy(busy);
+      refreshWatcherStatus();
     });
     m_downloadProgressConnection = downloads.downloadProgress.connect(
         [this](const DownloadProgress& progress) {
@@ -247,6 +251,14 @@ AppController::~AppController() {
   downloads.downloadFinished.disconnect(m_downloadFinishedConnection);
   downloads.statusMessageChanged.disconnect(m_downloadStatusConnection);
   teardownViews();
+  if (m_engine) {
+    auto* context = m_engine->rootContext();
+    const auto names = {
+        QStringLiteral("appController"), QStringLiteral("settings"),
+        QStringLiteral("aboutController"), QStringLiteral("uploadController")};
+    for (const auto& name : names)
+      context->setContextProperty(name, QVariant{});
+  }
 }
 
 // ── Surfaces ────────────────────────────────────────
@@ -391,8 +403,7 @@ void AppController::openRoute(const QString& url) {
 
 void AppController::focusSearch() {
   if (auto* controller = ensureViewController(m_currentViewIndex)) {
-    controller->focusSearch();
-    return;
+    if (controller->focusSearch()) return;
   }
   for (std::size_t index = 0; index < m_viewSpecs.size(); ++index) {
     if (m_viewSpecs[index].meta.viewId == QLatin1StringView("mods")) {
@@ -424,6 +435,8 @@ void AppController::openDownloads() {
 }
 
 void AppController::teardownViews() {
+  if (m_viewsTornDown) return;
+  m_viewsTornDown = true;
   for (auto* controller : m_viewControllers) {
     if (controller) controller->teardown();
   }
@@ -676,8 +689,9 @@ void AppController::refreshWatcherStatus() {
 QCoro::Task<void> AppController::refreshStartupImpact() {
   QPointer<AppController> guard(this);
   const quint64 token = ++m_impactToken;
-  const auto result =
-      co_await m_ctx.modService().startupImpact().snapshot({}, std::nullopt);
+  QStringList emptyPids;
+  const auto result = co_await m_ctx.modService().startupImpact().snapshot(
+      emptyPids, std::nullopt);
   if (!guard || token != m_impactToken) co_return;
   QString text = QStringLiteral("Not measured");
   if (result && result->report && result->report->loadingTimeS > 0) {
@@ -836,7 +850,9 @@ QCoro::Task<void> AppController::launchGame() {
       co_await QtConcurrent::run([&launcher] { return launcher.isRunning(); });
   if (!guard || m_closing) co_return;
   const int errors = m_ctx.diagnosticsService().activeErrorCount();
-  const auto abort = [this] { setLaunchState(QStringLiteral("idle")); };
+  const auto abort = [this, guard] {
+    if (guard) setLaunchState(QStringLiteral("idle"));
+  };
 
   QVariantMap alreadyRunning{
       {QStringLiteral("title"), QStringLiteral("Game Already Running")},
@@ -850,10 +866,13 @@ QCoro::Task<void> AppController::launchGame() {
       {QStringLiteral("variant"), QStringLiteral("warning")},
       {QStringLiteral("showDontAskAgain"), true},
   };
-  if (running && !co_await confirmLaunch(&AppConfig::launch_confirm_running,
-                                         alreadyRunning)) {
-    abort();
-    co_return;
+  if (running) {
+    if (!co_await confirmLaunch(&AppConfig::launch_confirm_running,
+                                alreadyRunning)) {
+      abort();
+      co_return;
+    }
+    if (!guard || m_closing) co_return;
   }
 
   QVariantMap modErrors{
@@ -868,10 +887,12 @@ QCoro::Task<void> AppController::launchGame() {
       {QStringLiteral("variant"), QStringLiteral("warning")},
       {QStringLiteral("showDontAskAgain"), true},
   };
-  if (config.launch_confirm_errors && errors > 0 &&
-      !co_await confirmLaunch(&AppConfig::launch_confirm_errors, modErrors)) {
-    abort();
-    co_return;
+  if (config.launch_confirm_errors && errors > 0) {
+    if (!co_await confirmLaunch(&AppConfig::launch_confirm_errors, modErrors)) {
+      abort();
+      co_return;
+    }
+    if (!guard || m_closing) co_return;
   }
 
   QVariantMap unsavedPrompt{
@@ -886,11 +907,13 @@ QCoro::Task<void> AppController::launchGame() {
       {QStringLiteral("variant"), QStringLiteral("warning")},
       {QStringLiteral("showDontAskAgain"), true},
   };
-  if (config.launch_confirm_unsaved && m_unsavedChanges &&
-      !co_await confirmLaunch(&AppConfig::launch_confirm_unsaved,
-                              unsavedPrompt)) {
-    abort();
-    co_return;
+  if (config.launch_confirm_unsaved && m_unsavedChanges) {
+    if (!co_await confirmLaunch(&AppConfig::launch_confirm_unsaved,
+                                unsavedPrompt)) {
+      abort();
+      co_return;
+    }
+    if (!guard || m_closing) co_return;
   }
 
   if (!co_await m_ctx.modService().saveActiveLayout(m_ctx.activeUuids())) {
@@ -899,7 +922,7 @@ QCoro::Task<void> AppController::launchGame() {
           QStringLiteral("Config folder not set — mod list won't be saved"));
     }
   }
-  if (!guard) co_return;
+  if (!guard || m_closing) co_return;
   const auto result = co_await launcher.launch(m_app.uiPrefs().launch_strategy);
   if (!guard || m_closing) co_return;
   if (!result) {
@@ -942,22 +965,22 @@ QCoro::Task<void> AppController::launchGame() {
 
 QCoro::Task<AppController::ConfirmOutcome> AppController::askConfirm(
     QVariantMap options) {
+  QPointer<AppController> guard(this);
   while (m_confirmPending) {
-    co_await qCoro(this, &AppController::confirmationFinished,
-                   std::chrono::milliseconds{-1});
+    co_await qCoro(this, &AppController::confirmationFinished);
+    if (!guard) co_return {};
     if (!m_confirmPending) break;
   }
   m_confirmOptions = std::move(options);
   m_confirmPending = true;
   emit confirmOptionsChanged();
   emit confirmRequested();
-  const auto answer = co_await qCoro(this, &AppController::confirmationResolved,
-                                     std::chrono::milliseconds{-1});
+  const auto answer =
+      co_await qCoro(this, &AppController::confirmationResolved);
+  if (!guard) co_return {};
   ConfirmOutcome outcome;
-  if (answer) {
-    outcome.result = std::get<0>(*answer);
-    outcome.dontAskAgain = std::get<1>(*answer);
-  }
+  outcome.result = std::get<0>(answer);
+  outcome.dontAskAgain = std::get<1>(answer);
   co_return outcome;
 }
 
@@ -973,6 +996,20 @@ void AppController::requestClose() {
   m_closing = true;
   closeFlow();
 }
+
+void AppController::setAppQuitCallback(std::function<void()> callback) {
+  m_quit = std::move(callback);
+}
+
+void AppController::finishClose() {
+  teardownViews();
+  if (!m_quit) return;
+  const auto quit = std::move(m_quit);
+  m_quit = nullptr;
+  quit();
+}
+
+void AppController::setModalOpen(bool open) { m_modalOpen = open; }
 
 void AppController::requestRestart() {
   if (m_closing) return;
@@ -1014,7 +1051,9 @@ void AppController::onExternalModsConfigChanged() {
 
 QCoro::Task<void> AppController::handleExternalConfigChange() {
   QPointer<AppController> guard(this);
-  if (m_closing) co_return;
+  if (m_closing || m_externalPromptOpen) co_return;
+  m_externalPromptOpen = true;
+  const auto release = qScopeGuard([this] { m_externalPromptOpen = false; });
   const auto outcome = co_await askConfirm(confirmPrompt(
       QStringLiteral("ModsConfig.xml Changed"),
       QStringLiteral("The game's mod list was changed outside PxModRim."),
@@ -1055,14 +1094,22 @@ QCoro::Task<void> AppController::reloadAfterSettings() {
 // ── Menu bar key handling ───────────────────────────
 
 bool AppController::eventFilter(QObject* object, QEvent* event) {
+  if (event->type() == QEvent::ApplicationActivate) {
+    if (!m_closing) m_ctx.modService().watcher().checkNow();
+    return QObject::eventFilter(object, event);
+  }
   if (event->type() == QEvent::KeyPress) {
     auto* key = static_cast<QKeyEvent*>(event);
-    if (key->key() == Qt::Key_Alt && key->modifiers() == Qt::NoModifier &&
+    // A modal QML dialog or native file picker owns Escape until it closes.
+    const bool modal =
+        m_modalOpen || QApplication::activeModalWidget() != nullptr;
+    if (!modal && key->key() == Qt::Key_Alt &&
+        (key->modifiers() & ~Qt::AltModifier) == Qt::NoModifier &&
         !key->isAutoRepeat()) {
       setMenuBarVisible(!m_menuBarVisible);
       return true;
     }
-    if (key->key() == Qt::Key_Escape && m_menuBarVisible) {
+    if (!modal && key->key() == Qt::Key_Escape && m_menuBarVisible) {
       setMenuBarVisible(false);
       return true;
     }

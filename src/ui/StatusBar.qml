@@ -15,6 +15,7 @@ Rectangle {
 
     implicitHeight: 28
     color: Theme.elevate1
+    clip: true
 
     function count(key) {
         const value = counts ? counts[key] : 0
@@ -22,10 +23,12 @@ Rectangle {
     }
 
     RowLayout {
+        id: statusLayout
         anchors.fill: parent
         anchors.leftMargin: 12
         anchors.rightMargin: 12
         spacing: 14
+        clip: true
 
         Text {
             text: root.count("total") + " mods"
@@ -74,12 +77,22 @@ Rectangle {
             }
 
             MouseArea {
+                id: errorsArea
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
                 onClicked: if (root.controller) root.controller.filterErrors()
-                ToolTip.text: root.controller ? root.controller.diagnosticStatusText : ""
-                ToolTip.visible: containsMouse && ToolTip.text.length > 0
+            }
+
+            Loader {
+                active: errorsArea.containsMouse
+                        && !!root.controller
+                        && root.controller.diagnosticStatusText.length > 0
+                sourceComponent: PxToolTip {
+                    parent: errorsArea
+                    visible: true
+                    text: root.controller.diagnosticStatusText
+                }
             }
         }
 
@@ -113,36 +126,50 @@ Rectangle {
             }
 
             MouseArea {
+                id: warningsArea
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
                 onClicked: if (root.controller) root.controller.filterWarnings()
-                ToolTip.text: root.controller ? root.controller.diagnosticStatusText : ""
-                ToolTip.visible: containsMouse && ToolTip.text.length > 0
+            }
+
+            Loader {
+                active: warningsArea.containsMouse
+                        && !!root.controller
+                        && root.controller.diagnosticStatusText.length > 0
+                sourceComponent: PxToolTip {
+                    parent: warningsArea
+                    visible: true
+                    text: root.controller.diagnosticStatusText
+                }
             }
         }
 
-        Item { Layout.fillWidth: true }
-
-        Row {
+        RowLayout {
+            id: watcherRow
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
             spacing: 4
 
             Image {
                 width: 12
                 height: 12
-                y: (parent.height - height) / 2
                 sourceSize.width: 12
                 sourceSize.height: 12
                 source: "image://icons/clock?color=" + encodeURIComponent(Theme.textDim)
             }
 
             Text {
+                id: watcherStatusText
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 text: root.controller ? root.controller.watcherStatusText : ""
                 color: Theme.textDim
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSizeXs
                 textFormat: Text.PlainText
                 verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
             }
         }
 
@@ -155,13 +182,21 @@ Rectangle {
             textFormat: Text.PlainText
 
             MouseArea {
+                id: impactArea
                 anchors.fill: parent
                 anchors.margins: -4
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
                 onClicked: if (root.controller) root.controller.openStartupImpact()
-                ToolTip.text: "Open the startup impact breakdown"
-                ToolTip.visible: containsMouse
+            }
+
+            Loader {
+                active: impactArea.containsMouse
+                sourceComponent: PxToolTip {
+                    parent: impactArea
+                    visible: true
+                    text: "Open the startup impact breakdown"
+                }
             }
         }
     }

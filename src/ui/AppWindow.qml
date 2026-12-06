@@ -16,6 +16,12 @@ ApplicationWindow {
     property int resizeEdges: 0
     property point resizeStart: Qt.point(0, 0)
     property rect resizeStartRect: Qt.rect(0, 0, 0, 0)
+    readonly property bool modalOpen: settingsDialog.opened
+                                      || confirmDialog.opened
+                                      || aboutDialog.opened
+                                      || shortcutsDialog.opened
+                                      || updateDialog.opened
+                                      || uploadReportDialog.opened
 
     visible: true
     title: "PxModRim"
@@ -100,9 +106,13 @@ ApplicationWindow {
             controller.maximized = visibility === Window.Maximized
     }
 
+    onModalOpenChanged: if (controller) controller.setModalOpen(modalOpen)
+
     onClosing: function(close) {
         if (allowClose) {
-            if (controller && visibility !== Window.FullScreen) {
+            if (controller
+                    && (visibility === Window.Windowed
+                        || visibility === Window.Maximized)) {
                 controller.saveWindowGeometry(x, y, width, height,
                                               visibility === Window.Maximized)
             }
@@ -157,6 +167,8 @@ ApplicationWindow {
                 }
                 onSettingsRequested: if (window.controller)
                                          window.controller.openSettings()
+                onCollapseToggleRequested: if (window.controller)
+                                               window.controller.setRailCollapsed(!window.controller.railCollapsed)
                 onHelpActionRequested: id => {
                     if (window.controller)
                         window.controller.runHelpAction(id)
@@ -178,12 +190,15 @@ ApplicationWindow {
 
                 Repeater {
                     id: viewRepeater
+                    objectName: "viewRepeater"
                     model: window.controller ? window.controller.railTabs.length : 0
 
                     Loader {
                         id: viewLoader
+                        objectName: "viewLoader_" + viewIndex
                         anchors.fill: parent
                         property int viewIndex: index
+                        property bool loaded: false
                         readonly property bool current:
                             viewIndex === (window.controller
                                            ? window.controller.currentViewIndex : 0)
@@ -192,11 +207,17 @@ ApplicationWindow {
                         function loadView() {
                             if (loaded || !window.controller)
                                 return
+                            loaded = true
                             setSource(window.controller.viewSource(viewIndex),
                                       { viewController: window.controller.viewController(viewIndex) })
                         }
 
                         Component.onCompleted: {
+                            if (current)
+                                loadView()
+                        }
+
+                        onCurrentChanged: {
                             if (current)
                                 loadView()
                         }
@@ -236,8 +257,8 @@ ApplicationWindow {
         width: 6
         height: 6
         cursorShape: diagonal
-                     ? ((edges & Qt.LeftEdge) === (edges & Qt.TopEdge)
-                        ? Qt.SizeBDiagCursor : Qt.SizeFDiagCursor)
+                     ? (Boolean(edges & Qt.LeftEdge) === Boolean(edges & Qt.TopEdge)
+                        ? Qt.SizeFDiagCursor : Qt.SizeBDiagCursor)
                      : (edges & Qt.LeftEdge || edges & Qt.RightEdge)
                        ? Qt.SizeHorCursor : Qt.SizeVerCursor
 
@@ -251,6 +272,7 @@ ApplicationWindow {
     }
 
     ResizeHandle {
+        objectName: "resizeTopLeft"
         z: 1000
         edges: Qt.LeftEdge | Qt.TopEdge
         x: 0
@@ -263,9 +285,11 @@ ApplicationWindow {
         x: 6
         y: 0
         width: Math.max(window.width - 12, 0)
+        height: 3
     }
 
     ResizeHandle {
+        objectName: "resizeTopRight"
         z: 1000
         edges: Qt.RightEdge | Qt.TopEdge
         x: window.width - 6
@@ -277,18 +301,21 @@ ApplicationWindow {
         edges: Qt.LeftEdge
         x: 0
         y: 6
+        width: 3
         height: Math.max(window.height - 12, 0)
     }
 
     ResizeHandle {
         z: 1000
         edges: Qt.RightEdge
-        x: window.width - 6
+        x: window.width - 3
         y: 6
+        width: 3
         height: Math.max(window.height - 12, 0)
     }
 
     ResizeHandle {
+        objectName: "resizeBottomLeft"
         z: 1000
         edges: Qt.LeftEdge | Qt.BottomEdge
         x: 0
@@ -299,11 +326,13 @@ ApplicationWindow {
         z: 1000
         edges: Qt.BottomEdge
         x: 6
-        y: window.height - 6
+        y: window.height - 3
         width: Math.max(window.width - 12, 0)
+        height: 3
     }
 
     ResizeHandle {
+        objectName: "resizeBottomRight"
         z: 1000
         edges: Qt.RightEdge | Qt.BottomEdge
         x: window.width - 6
@@ -313,53 +342,63 @@ ApplicationWindow {
     // ── Shortcuts ────────────────────────────────────
     Shortcut {
         sequence: "Ctrl+S"
+        enabled: !window.modalOpen
         onActivated: if (window.controller) window.controller.save()
     }
     Shortcut {
         sequence: "Ctrl+,"
+        enabled: !window.modalOpen
         onActivated: if (window.controller) window.controller.openSettings()
     }
     Shortcut {
         sequence: "Ctrl+Q"
+        enabled: !window.modalOpen
         onActivated: if (window.controller) window.controller.requestClose()
     }
     Shortcut {
         sequence: "Ctrl+F"
+        enabled: !window.modalOpen
         onActivated: if (window.controller) window.controller.focusSearch()
     }
     Shortcut {
         sequence: "Ctrl+Tab"
+        enabled: !window.modalOpen
         onActivated: if (window.controller) window.controller.nextView()
     }
     Shortcut {
         sequence: "Ctrl+Shift+Tab"
+        enabled: !window.modalOpen
         onActivated: if (window.controller) window.controller.previousView()
     }
     Shortcut {
         sequence: "F5"
+        enabled: !window.modalOpen
         onActivated: if (window.controller) window.controller.refresh()
     }
     Shortcut {
         sequence: "Ctrl+Shift+R"
+        enabled: !window.modalOpen
         onActivated: if (window.controller) window.controller.fullRescan()
     }
     Shortcut {
         sequence: "F11"
+        enabled: !window.modalOpen
         onActivated: if (window.controller) window.controller.toggleFullscreen()
     }
     Shortcut {
         sequence: "F1"
+        enabled: !window.modalOpen
         onActivated: if (window.controller) window.controller.openAbout()
     }
-    Shortcut { sequence: "Ctrl+1"; onActivated: if (window.controller) window.controller.activateView(0) }
-    Shortcut { sequence: "Ctrl+2"; onActivated: if (window.controller) window.controller.activateView(1) }
-    Shortcut { sequence: "Ctrl+3"; onActivated: if (window.controller) window.controller.activateView(2) }
-    Shortcut { sequence: "Ctrl+4"; onActivated: if (window.controller) window.controller.activateView(3) }
-    Shortcut { sequence: "Ctrl+5"; onActivated: if (window.controller) window.controller.activateView(4) }
-    Shortcut { sequence: "Ctrl+6"; onActivated: if (window.controller) window.controller.activateView(5) }
-    Shortcut { sequence: "Ctrl+7"; onActivated: if (window.controller) window.controller.activateView(6) }
-    Shortcut { sequence: "Ctrl+8"; onActivated: if (window.controller) window.controller.activateView(7) }
-    Shortcut { sequence: "Ctrl+9"; onActivated: if (window.controller) window.controller.activateView(8) }
+    Shortcut { sequence: "Ctrl+1"; enabled: !window.modalOpen; onActivated: if (window.controller) window.controller.activateView(0) }
+    Shortcut { sequence: "Ctrl+2"; enabled: !window.modalOpen; onActivated: if (window.controller) window.controller.activateView(1) }
+    Shortcut { sequence: "Ctrl+3"; enabled: !window.modalOpen; onActivated: if (window.controller) window.controller.activateView(2) }
+    Shortcut { sequence: "Ctrl+4"; enabled: !window.modalOpen; onActivated: if (window.controller) window.controller.activateView(3) }
+    Shortcut { sequence: "Ctrl+5"; enabled: !window.modalOpen; onActivated: if (window.controller) window.controller.activateView(4) }
+    Shortcut { sequence: "Ctrl+6"; enabled: !window.modalOpen; onActivated: if (window.controller) window.controller.activateView(5) }
+    Shortcut { sequence: "Ctrl+7"; enabled: !window.modalOpen; onActivated: if (window.controller) window.controller.activateView(6) }
+    Shortcut { sequence: "Ctrl+8"; enabled: !window.modalOpen; onActivated: if (window.controller) window.controller.activateView(7) }
+    Shortcut { sequence: "Ctrl+9"; enabled: !window.modalOpen; onActivated: if (window.controller) window.controller.activateView(8) }
 
     // ── Controller intents ───────────────────────────
     Connections {
@@ -368,7 +407,11 @@ ApplicationWindow {
 
         function onCloseAccepted() {
             window.allowClose = true
-            Qt.callLater(function() { window.close() })
+            Qt.callLater(function() {
+                window.close()
+                if (window.controller)
+                    window.controller.finishClose()
+            })
         }
 
         function onMinimizeRequested() {

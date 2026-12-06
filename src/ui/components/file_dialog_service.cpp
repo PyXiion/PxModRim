@@ -5,7 +5,9 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QPointer>
+#include <QWindow>
 #include <utility>
 
 #include "ui/components/dialogs.hpp"
@@ -86,6 +88,13 @@ QCoro::Task<std::optional<QString>> FileDialogService::pickSaveFile(
 QCoro::Task<std::optional<QString>> FileDialogService::run(
     QFileDialog* dialog) {
   QPointer<QFileDialog> guard(dialog);
+  // A QML shell has no QWidget parent, so the picker needs an explicit
+  // transient parent to stay above AppWindow and its modal dialogs.
+  if (dialog->parentWidget() == nullptr) {
+    dialog->winId();
+    if (auto* handle = dialog->windowHandle())
+      handle->setTransientParent(QGuiApplication::focusWindow());
+  }
   DialogFinished close(dialog);
   dialog->open();
   const int code = co_await close;

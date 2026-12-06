@@ -40,7 +40,11 @@ Rectangle {
         if (!launchStrategyMenu)
             launchStrategyMenu = strategyMenuComponent.createObject(root)
         if (launchStrategyMenu)
-            launchStrategyMenu.popup(strategyChevron, 0, strategyChevron.height)
+            launchStrategyMenu.popup(strategyChevron,
+                                     strategyChevron.width
+                                     - Math.max(launchStrategyMenu.width,
+                                                launchStrategyMenu.implicitWidth),
+                                     strategyChevron.height)
     }
 
     RowLayout {
@@ -55,7 +59,7 @@ Rectangle {
         Item {
             id: logoBox
             z: 2
-            Layout.preferredWidth: 42
+            Layout.preferredWidth: 100
             Layout.fillHeight: true
 
             property int pokes: 0
@@ -127,8 +131,6 @@ Rectangle {
                 height: logo.paintedHeight
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                ToolTip.text: root.c ? "PxModRim v" + root.c.appVersion : ""
-                ToolTip.visible: containsMouse && ToolTip.text.length > 0
                 onClicked: {
                     logoBox.pokes += 1
                     pokeReset.restart()
@@ -140,6 +142,15 @@ Rectangle {
                                         logoBox.pokes - 1, logoBox.quips.length - 1)])
                     }
                     spin.restart()
+                }
+            }
+
+            Loader {
+                active: logoArea.containsMouse && !!root.c
+                sourceComponent: PxToolTip {
+                    parent: logoArea
+                    visible: true
+                    text: "PxModRim v" + root.c.appVersion
                 }
             }
 
@@ -251,10 +262,17 @@ Rectangle {
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                ToolTip.text: "Switch active profile"
-                ToolTip.visible: containsMouse
                 onClicked: if (root.c && root.c.requestProfiles)
                                root.c.requestProfiles()
+            }
+
+            Loader {
+                active: profileArea.containsMouse
+                sourceComponent: PxToolTip {
+                    parent: profileArea
+                    visible: true
+                    text: "Switch active profile"
+                }
             }
         }
 
@@ -294,13 +312,21 @@ Rectangle {
             }
 
             MouseArea {
+                id: progressArea
                 anchors.fill: parent
                 enabled: root.busy && root.progressShown
                 hoverEnabled: enabled
                 cursorShape: Qt.PointingHandCursor
                 onClicked: if (root.c) root.c.openDownloads()
-                ToolTip.text: "Open Downloads"
-                ToolTip.visible: containsMouse
+            }
+
+            Loader {
+                active: progressArea.enabled && progressArea.containsMouse
+                sourceComponent: PxToolTip {
+                    parent: progressArea
+                    visible: true
+                    text: "Open Downloads"
+                }
             }
         }
 

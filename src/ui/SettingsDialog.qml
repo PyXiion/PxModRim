@@ -27,7 +27,9 @@ PxDialog {
         ++openGeneration
         if (root.controller)
             root.controller.reload()
+        settingsLoader.active = false
         settingsLoader.setSource(Qt.resolvedUrl("Settings.qml"))
+        settingsLoader.active = true
     }
     onClosed: {
         // The Save/Cancel button that closed the dialog is still on the JS
@@ -36,7 +38,7 @@ PxDialog {
         const generation = root.openGeneration
         Qt.callLater(function() {
             if (generation === root.openGeneration)
-                settingsLoader.setSource("")
+                settingsLoader.active = false
         })
     }
 
@@ -47,6 +49,7 @@ PxDialog {
         // of the previous session's edits.
         Loader {
             id: settingsLoader
+            objectName: "settingsLoader"
             anchors.fill: parent
         }
     }

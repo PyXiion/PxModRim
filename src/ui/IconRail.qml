@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 import PxModRim
 
@@ -19,6 +20,7 @@ Rectangle {
     signal tabHovered(int index)
     signal settingsRequested()
     signal helpActionRequested(string actionId)
+    signal collapseToggleRequested()
 
     color: Theme.elevate2
 
@@ -150,6 +152,21 @@ Rectangle {
             Layout.fillWidth: true
             Layout.topMargin: 4
             Layout.bottomMargin: 4
+
+            Item {
+                width: parent.width
+                height: 36
+
+                PxButton {
+                    objectName: "railCollapseButton"
+                    anchors.centerIn: parent
+                    iconName: root.collapsed ? "chevron-right" : "chevron-left"
+                    variant: "ghost"
+                    ToolTip.text: root.collapsed ? "Expand sidebar"
+                                                 : "Collapse sidebar"
+                    onClicked: root.collapseToggleRequested()
+                }
+            }
 
             RailItem {
                 iconName: "settings"

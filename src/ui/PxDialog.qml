@@ -9,6 +9,7 @@ Dialog {
     parent: Overlay.overlay
     anchors.centerIn: parent
     modal: true
+    focus: true
     padding: 16
     topPadding: 12
     font.family: Theme.fontFamily

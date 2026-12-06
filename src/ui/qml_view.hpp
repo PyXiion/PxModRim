@@ -48,7 +48,9 @@ class QmlViewController : public QObject {
   // window closes. Views that hold resources (web profiles, streams) release
   // them in teardown().
   virtual void preload() {}
-  virtual void focusSearch() {}
+  // Returns true when the view took focus; AppController then falls back to the
+  // mods view so Ctrl+F still lands somewhere useful.
+  virtual bool focusSearch() { return false; }
   virtual void teardown() {}
 
  protected:

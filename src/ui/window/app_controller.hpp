@@ -2,11 +2,13 @@
 
 #include <QHash>
 #include <QObject>
+#include <QPointer>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
 #include <QVariantList>
 #include <QVariantMap>
+#include <functional>
 #include <vector>
 
 #include <QCoro/QCoroTask>
@@ -120,6 +122,11 @@ class AppController : public QObject {
 
   bool restartRequested() const noexcept { return m_restartRequested; }
   void startStartupUpdateCheck();
+  // AppWindow.qml runs finishClose() after the window's close event so the
+  // event loop ends even though quitOnLastWindowClosed is disabled.
+  void setAppQuitCallback(std::function<void()> callback);
+  Q_INVOKABLE void finishClose();
+  Q_INVOKABLE void setModalOpen(bool open);
 
   QVariantList railTabs() const { return m_railTabs; }
   QVariantList railHelpEntries() const;
@@ -303,7 +310,8 @@ class AppController : public QObject {
 
   CoreContext& m_ctx;
   AppContext& m_app;
-  QQmlEngine& m_engine;
+  QPointer<QQmlEngine> m_engine;
+  std::function<void()> m_quit;
   std::vector<QmlViewSpec> m_viewSpecs;
   std::vector<QmlViewController*> m_viewControllers;
   WorkspaceGroupingBridge* m_grouping = nullptr;
@@ -340,6 +348,9 @@ class AppController : public QObject {
   bool m_closing = false;
   bool m_confirmPending = false;
   bool m_checkingUpdates = false;
+  bool m_viewsTornDown = false;
+  bool m_externalPromptOpen = false;
+  bool m_modalOpen = false;
   QString m_launchState = QStringLiteral("idle");
   QString m_taskText;
   QString m_downloadsText;

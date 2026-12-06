@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "core/config.hpp"
+#include "core/loading.hpp"
 #include "core/mod_service.hpp"
 #include "core/sort/community_service.hpp"
 #include "ui/components/file_dialog_service.hpp"
@@ -54,13 +55,6 @@ SettingsController::SettingsController(CoreContext& ctx, AppContext& app,
       m_app(app),
       m_fileDialogs(fileDialogs),
       m_scaleOverrideNote(describeScaleOverride(app.initialScale())) {
-  connect(&m_loading, &LoadingState::changed, this,
-          [this](const QString& status, int, int current, int total) {
-            m_communityProgressText = status;
-            m_communityProgress = current;
-            m_communityProgressTotal = total;
-            emit communityChanged();
-          });
   reload();
 }
 
@@ -106,13 +100,17 @@ void SettingsController::rebuild() {
   }
 
   const auto path = communityRulesFile();
-  m_communityStatus = QFileInfo::exists(path)
-                          ? QStringLiteral("Found: ") + path
-                          : QStringLiteral("Not downloaded");
+  if (!m_communityBusy) {
+    m_communityStatus = QFileInfo::exists(path)
+                            ? QStringLiteral("Found: ") + path
+                            : QStringLiteral("Not downloaded");
+  }
   m_cacheAvailable = !cfg.paths.config_folder.empty();
-  m_cacheStatus = m_cacheAvailable
-                      ? QStringLiteral("Cache ready")
-                      : QStringLiteral("No config folder — not available");
+  if (!m_cacheBusy) {
+    m_cacheStatus = m_cacheAvailable
+                        ? QStringLiteral("Cache ready")
+                        : QStringLiteral("No config folder — not available");
+  }
   if (!m_communityBusy) {
     m_communityProgressText.clear();
     m_communityProgress = 0;
@@ -169,7 +167,17 @@ QCoro::Task<void> SettingsController::downloadRules() {
 
   sort::CommunityRulesService service(m_ctx.configService(), m_ctx.network());
   QPointer<SettingsController> guard(this);
-  const auto path = co_await service.ensureRules(m_loading);
+  // The coroutine frame outlives the dialog when it closes mid-download, so
+  // the progress state lives there instead of on `this`.
+  LoadingState loading;
+  connect(&loading, &LoadingState::changed, this,
+          [this](const QString& status, int, int current, int total) {
+            m_communityProgressText = status;
+            m_communityProgress = current;
+            m_communityProgressTotal = total;
+            emit communityChanged();
+          });
+  const auto path = co_await service.ensureRules(loading);
   if (!guard) co_return;
   m_communityStatus = path ? QStringLiteral("Downloaded: ") + *path
                            : QStringLiteral("Download failed");

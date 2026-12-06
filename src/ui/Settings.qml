@@ -202,6 +202,7 @@ Rectangle {
                 // a ScrollView never places a ScrollBar supplied as
                 // ScrollBar.vertical.
                 contentWidth: availableWidth - Theme.scrollbarWidth
+                contentHeight: generalColumn.implicitHeight + 32
                 ScrollBar.vertical: PxScrollBar {
                     x: generalScroll.mirrored ? 0 : generalScroll.width - width
                     y: generalScroll.topPadding
@@ -210,6 +211,7 @@ Rectangle {
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
                 ColumnLayout {
+                    id: generalColumn
                     width: generalScroll.availableWidth - 32
                     x: 16
                     y: 16
@@ -329,6 +331,7 @@ Rectangle {
                 id: sortingScroll
                 clip: true
                 contentWidth: availableWidth - Theme.scrollbarWidth
+                contentHeight: sortingColumn.implicitHeight + 32
                 ScrollBar.vertical: PxScrollBar {
                     x: sortingScroll.mirrored ? 0 : sortingScroll.width - width
                     y: sortingScroll.topPadding
@@ -337,6 +340,7 @@ Rectangle {
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
                 ColumnLayout {
+                    id: sortingColumn
                     width: sortingScroll.availableWidth - 32
                     x: 16
                     y: 16
@@ -432,6 +436,7 @@ Rectangle {
                     required property var modelData
                     clip: true
                     contentWidth: availableWidth - Theme.scrollbarWidth
+                    contentHeight: sectionColumn.implicitHeight + 32
                     ScrollBar.vertical: PxScrollBar {
                         x: sectionScroll.mirrored ? 0 : sectionScroll.width - width
                         y: sectionScroll.topPadding
@@ -440,6 +445,7 @@ Rectangle {
                     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
                     ColumnLayout {
+                        id: sectionColumn
                         width: sectionScroll.availableWidth - 32
                         x: 16
                         y: 16

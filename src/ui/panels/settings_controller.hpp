@@ -9,7 +9,6 @@
 #include <QCoro/QCoroQmlTask>
 #include <QCoro/QCoroTask>
 
-#include "core/loading.hpp"
 #include "ui/ui_prefs.hpp"
 
 namespace px::modrim {
@@ -97,7 +96,6 @@ class SettingsController : public QObject {
   std::vector<SettingsSection*> m_sectionObjects;
   QVariantMap m_initial;
   QVariantList m_sections;
-  LoadingState m_loading;
   QString m_communityStatus;
   QString m_communityProgressText;
   QString m_cacheStatus;
