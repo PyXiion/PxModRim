@@ -1,0 +1,272 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import PxModRim
+
+// About modal. Reads `aboutController` (AboutController) for the version,
+// credits and environment; the credits open in their own nested dialog so
+// links stay reachable through the controller's scheme check.
+PxDialog {
+    id: root
+
+    objectName: "aboutDialog"
+    width: Math.min(720, parent ? parent.width - 48 : 720)
+    height: Math.min(760, parent ? parent.height - 48 : 760)
+    title: "About PxModRim"
+    closePolicy: Popup.CloseOnEscape
+
+    property var controller: typeof aboutController !== "undefined" ? aboutController : null
+
+    readonly property string appVersion: controller ? controller.appVersion : ""
+    readonly property var environmentRows: controller ? controller.environmentRows : []
+
+    contentItem: ColumnLayout {
+        spacing: 16
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 18
+
+            Image {
+                Layout.alignment: Qt.AlignTop
+                sourceSize.width: 88
+                sourceSize.height: 88
+                source: Theme.logoSource
+                fillMode: Image.PreserveAspectFit
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 4
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+
+                    Text {
+                        objectName: "aboutTitle"
+                        text: "PxModRim"
+                        color: Theme.textMain
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 24
+                        font.weight: Font.Bold
+                    }
+
+                    PxBadge {
+                        objectName: "aboutVersionBadge"
+                        text: root.appVersion.length > 0 ? "v" + root.appVersion : ""
+                        compact: true
+                    }
+
+                    Item { Layout.fillWidth: true }
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    text: "A friendly, modern mod manager for RimWorld."
+                    color: Theme.textMuted
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fontSizeMd
+                    wrapMode: Text.Wrap
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    text: "Scan, sort, resolve dependencies, and manage large mod lists easily."
+                    color: Theme.textDim
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fontSizeSm
+                    wrapMode: Text.Wrap
+                }
+            }
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 6
+
+            Text {
+                text: "THE PROJECT"
+                color: Theme.textDim
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fontSizeXs
+                font.weight: Font.DemiBold
+                font.letterSpacing: 0.6
+                font.capitalization: Font.AllUppercase
+            }
+
+            Flickable {
+                id: storyFlick
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.minimumHeight: 120
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                contentWidth: width
+                contentHeight: storyText.implicitHeight
+                ScrollBar.vertical: PxScrollBar {}
+
+                Text {
+                    id: storyText
+                    objectName: "aboutStory"
+                    width: storyFlick.width - Theme.scrollbarWidth
+                    textFormat: Text.RichText
+                    text: "I used RimPy and RimSort for a long time myself, but with recent "
+                          + "updates it kept getting slower and worse — some features even "
+                          + "broke my game 🙁<br><br>"
+                          + "I initially started working on a PR to fix most of the "
+                          + "parallelism issues in RimSort, but realized it didn't make much "
+                          + "sense. So I decided to try creating my own alternative with the "
+                          + "help of AI. The result is what you see on your screen.<br><br>"
+                          + "This is all just my personal opinion based on my experience with "
+                          + "RimSort at the time, and things may have changed for the better "
+                          + "since then (I hope so!).<br><br><b>— PyXiion</b>"
+                    color: Theme.textMuted
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fontSizeMd
+                    wrapMode: Text.WordWrap
+                }
+            }
+        }
+
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: 1
+            color: Theme.border
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 6
+
+            Repeater {
+                model: root.environmentRows
+
+                delegate: RowLayout {
+                    required property var modelData
+
+                    Layout.fillWidth: true
+                    spacing: 14
+
+                    Text {
+                        Layout.preferredWidth: 108
+                        text: modelData.label
+                        color: Theme.textDim
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fontSizeXs
+                        font.weight: Font.DemiBold
+                        font.letterSpacing: 0.4
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: modelData.value
+                        color: Theme.textMain
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fontSizeSm
+                        wrapMode: Text.Wrap
+                    }
+                }
+            }
+        }
+
+        Text {
+            Layout.fillWidth: true
+            text: "PxModRim is an unofficial fan-made tool. RimWorld is a trademark of Ludeon Studios."
+            color: Theme.textDim
+            font.family: Theme.fontFamily
+            font.pixelSize: Theme.fontSizeXs
+            wrapMode: Text.Wrap
+        }
+    }
+
+    footer: PxDialogFooter {
+        PxButton {
+            objectName: "aboutProject"
+            text: "GitHub"
+            variant: "ghost"
+            onClicked: if (root.controller) root.controller.openProjectPage()
+        }
+
+        PxButton {
+            objectName: "aboutReportIssue"
+            text: "Report issue"
+            variant: "ghost"
+            onClicked: if (root.controller) root.controller.openReportIssue()
+        }
+
+        PxButton {
+            objectName: "aboutCopySystemInfo"
+            text: "Copy system info"
+            variant: "ghost"
+            onClicked: if (root.controller) root.controller.copySystemInfo()
+        }
+
+        PxButton {
+            objectName: "aboutUploadLogs"
+            text: "Upload log & system info…"
+            variant: "ghost"
+            onClicked: if (root.controller) root.controller.openUploadLogs()
+        }
+
+        PxButton {
+            objectName: "aboutCredits"
+            text: "Open-source credits"
+            variant: "ghost"
+            onClicked: credits.open()
+        }
+
+        Item { Layout.fillWidth: true }
+
+        PxButton {
+            objectName: "aboutClose"
+            text: "Close"
+            variant: "primary"
+            onClicked: root.reject()
+        }
+    }
+
+    PxDialog {
+        id: credits
+
+        objectName: "creditsDialog"
+        width: Math.min(600, root.width - 32)
+        height: Math.min(560, root.height - 32)
+        title: "Open-Source Credits"
+        closePolicy: Popup.CloseOnEscape
+
+        contentItem: Flickable {
+            id: creditsFlick
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            contentWidth: width
+            contentHeight: creditsText.implicitHeight
+            ScrollBar.vertical: PxScrollBar {}
+
+            Text {
+                id: creditsText
+                objectName: "creditsBrowser"
+                width: creditsFlick.width - Theme.scrollbarWidth
+                textFormat: Text.RichText
+                text: root.controller ? root.controller.creditsHtml : ""
+                color: Theme.textMuted
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fontSizeSm
+                wrapMode: Text.WordWrap
+                onLinkActivated: link => {
+                    if (root.controller)
+                        root.controller.openLink(link)
+                }
+            }
+        }
+
+        footer: PxDialogFooter {
+            PxButton {
+                objectName: "creditsClose"
+                text: "Close"
+                variant: "primary"
+                onClicked: credits.reject()
+            }
+        }
+    }
+}
