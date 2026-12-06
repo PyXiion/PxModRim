@@ -240,7 +240,7 @@ FocusScope {
                 text: "Add rule"
                 variant: "secondary"
                 enabled: root.hasFolders
-                ToolTip.text: root.hasFolders ? "" : "Create a folder first"
+                tooltip: root.hasFolders ? "" : "Create a folder first"
                 onClicked: root.addRule()
             }
 
@@ -249,7 +249,7 @@ FocusScope {
                 text: "Add standard rules"
                 variant: "secondary"
                 enabled: !root.draftDirty
-                ToolTip.text: "Add the built-in set of common folders and rules"
+                tooltip: "Add the built-in set of common folders and rules"
                 onClicked: if (root.hasOrganizer) organizerPanel.addStandardRules()
             }
 
@@ -392,7 +392,7 @@ FocusScope {
                                     iconRotation: 180
                                     Layout.preferredWidth: 32
                                     Layout.preferredHeight: 32
-                                    ToolTip.text: "Move rule up"
+                                    tooltip: "Move rule up"
                                     enabled: rowItem.index > 0
                                     onClicked: root.moveUp(rowItem.index)
                                 }
@@ -403,7 +403,7 @@ FocusScope {
                                     iconName: "chevron-down"
                                     Layout.preferredWidth: 32
                                     Layout.preferredHeight: 32
-                                    ToolTip.text: "Move rule down"
+                                    tooltip: "Move rule down"
                                     enabled: rowItem.index < draftModel.count - 1
                                     onClicked: root.moveDown(rowItem.index)
                                 }
@@ -414,7 +414,7 @@ FocusScope {
                                     iconName: "trash"
                                     Layout.preferredWidth: 32
                                     Layout.preferredHeight: 32
-                                    ToolTip.text: "Remove rule"
+                                    tooltip: "Remove rule"
                                     onClicked: root.removeRule(rowItem.index)
                                 }
                             }

@@ -166,8 +166,8 @@ Rectangle {
                     visible: root.showCollapseToggle
                     iconName: root.collapsed ? "chevron-right" : "chevron-left"
                     variant: "ghost"
-                    ToolTip.text: root.collapsed ? "Expand sidebar"
-                                                 : "Collapse sidebar"
+                    tooltip: root.collapsed ? "Expand sidebar"
+                                            : "Collapse sidebar"
                     onClicked: root.collapseToggleRequested()
                 }
             }

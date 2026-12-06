@@ -185,6 +185,10 @@ AppController::AppController(CoreContext& ctx, AppContext& app,
       });
   m_taskConnection = diagnostics.backgroundTaskChanged.connect(
       [this](const QString& text) { setTaskText(text); });
+  m_reloadProgressConnection = m_ctx.modService().reloadProgressChanged.connect(
+      [this](const RefreshProgress& progress) {
+        setReloadProgress(progress.text, progress.done, progress.total);
+      });
   m_warningConnection = diagnostics.warningRaised.connect(
       [this](const QString& message) { m_toasts->warning(message); });
 
@@ -243,6 +247,8 @@ AppController::~AppController() {
   diagnostics.diagnosticsSummaryChanged.disconnect(m_diagnosticsConnection);
   diagnostics.statusMessageChanged.disconnect(m_statusConnection);
   diagnostics.backgroundTaskChanged.disconnect(m_taskConnection);
+  m_ctx.modService().reloadProgressChanged.disconnect(
+      m_reloadProgressConnection);
   diagnostics.warningRaised.disconnect(m_warningConnection);
   m_ctx.configChanged().disconnect(m_configConnection);
   auto& downloads = m_ctx.downloads();
@@ -472,8 +478,6 @@ QCoro::Task<void> AppController::reloadMods(bool full) {
     m_toasts->warning(QStringLiteral("Set the game folder in Settings first"));
     co_return;
   }
-  m_toasts->info(full ? QStringLiteral("Rescanning all mods…")
-                      : QStringLiteral("Refreshing mods…"));
   const auto count = co_await m_app.refreshMods(full);
   if (!guard) co_return;
   if (!count) {
@@ -651,8 +655,20 @@ void AppController::setDownloadsProgress(const QString& text, int value,
 }
 
 void AppController::setTaskText(const QString& text) {
-  if (m_taskText == text) return;
-  m_taskText = text;
+  if (m_dbTaskText == text) return;
+  m_dbTaskText = text;
+  emit taskTextChanged();
+}
+
+void AppController::setReloadProgress(const QString& text, int value,
+                                      int total) {
+  if (m_refreshText == text && m_refreshValue == value &&
+      m_refreshTotal == total) {
+    return;
+  }
+  m_refreshText = text;
+  m_refreshValue = value;
+  m_refreshTotal = total;
   emit taskTextChanged();
 }
 

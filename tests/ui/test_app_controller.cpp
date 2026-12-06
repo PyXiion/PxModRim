@@ -1,3 +1,4 @@
+#include <QColor>
 #include <QCoreApplication>
 #include <QDir>
 #include <QEventLoop>
@@ -8,8 +9,10 @@
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQuickItem>
+#include <QQuickWindow>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QTest>
 #include <QTimer>
 #include <QUrl>
 #include <functional>
@@ -22,6 +25,7 @@
 #include "core/config.hpp"
 #include "core/context.hpp"
 #include "core/models/metadata/structures.hpp"
+#include "core/services/diagnostics_service.hpp"
 #include "ui/components/svg_provider.hpp"
 #include "ui/context.hpp"
 #include "ui/qml_view.hpp"
@@ -320,4 +324,104 @@ TEST_CASE("Alt and Escape do not steal keys while a modal is open",
   QKeyEvent alt(QEvent::KeyPress, Qt::Key_Alt, Qt::AltModifier);
   QCoreApplication::sendEvent(qApp, &alt);
   CHECK(fixture.controller->menuBarVisible());
+}
+
+TEST_CASE("Header shows determinate progress for a mod rescan") {
+  Fixture fixture;
+  auto window = createWindow(*fixture.engine);
+  auto* bar = childWithName(window.get(), "headerProgressBar");
+  REQUIRE(bar != nullptr);
+  CHECK_FALSE(bar->property("visible").toBool());
+  CHECK(bar->property("indeterminate").toBool());
+
+  auto& progress = fixture.core->modService().reloadProgressChanged;
+  progress.notify(px::modrim::RefreshProgress{
+      QStringLiteral("Rescanning mods: 120 / 250"), 120, 250});
+
+  CHECK(fixture.controller->property("taskText").toString() ==
+        QStringLiteral("Rescanning mods: 120 / 250"));
+  CHECK(fixture.controller->property("taskValue").toInt() == 120);
+  CHECK(fixture.controller->property("taskTotal").toInt() == 250);
+  CHECK(bar->property("visible").toBool());
+  CHECK(bar->property("to").toInt() == 250);
+  CHECK(bar->property("value").toInt() == 120);
+  CHECK_FALSE(bar->property("indeterminate").toBool());
+
+  // A database task must not stomp the reload progress while it runs.
+  auto& tasks = fixture.core->diagnosticsService().backgroundTaskChanged;
+  tasks.notify(QStringLiteral("Updating rules…"));
+  CHECK(fixture.controller->property("taskText").toString() ==
+        QStringLiteral("Rescanning mods: 120 / 250"));
+
+  progress.notify(px::modrim::RefreshProgress{});
+  CHECK(fixture.controller->property("taskText").toString() ==
+        QStringLiteral("Updating rules…"));
+  CHECK(fixture.controller->property("taskValue").toInt() == 0);
+  CHECK(bar->property("indeterminate").toBool());
+  tasks.notify(QString{});
+}
+
+TEST_CASE("A hovered PxButton opens one dark PxToolTip") {
+  auto engine =
+      std::unique_ptr<QQmlEngine>(px::modrim::createQmlEngine(nullptr));
+  auto* theme = new px::modrim::Theme(engine.get());
+  engine->rootContext()->setContextProperty(QStringLiteral("Theme"), theme);
+  QQmlComponent component(engine.get());
+  component.setData(R"(
+    import QtQuick
+    import QtQuick.Window
+    import PxModRim
+
+    Window {
+      width: 260
+      height: 120
+      visible: true
+
+      PxButton {
+        objectName: "hoverButton"
+        anchors.centerIn: parent
+        text: "Play"
+        tooltip: "Launch strategy"
+      }
+    }
+  )",
+                    QUrl(QStringLiteral("inline:pxbutton-tooltip.qml")));
+  REQUIRE(QTest::qWaitFor([&] { return !component.isLoading(); }));
+  INFO(component.errorString().toStdString());
+  REQUIRE(component.isReady());
+  std::unique_ptr<QObject> root(component.create());
+  REQUIRE(root != nullptr);
+  auto* window = qobject_cast<QQuickWindow*>(root.get());
+  REQUIRE(window != nullptr);
+  REQUIRE(QTest::qWaitForWindowExposed(window));
+
+  auto* button = childWithName(window, "hoverButton");
+  REQUIRE(button != nullptr);
+  CHECK(button->property("tooltip").toString() ==
+        QStringLiteral("Launch strategy"));
+
+  QTest::mouseMove(window, QPoint(130, 60));
+  REQUIRE(QTest::qWaitFor(
+      [button] { return button->property("hovered").toBool(); }));
+  waitMs(theme->tooltipDelay() + 50);
+
+  int popups = 0;
+  int visibleToolTips = 0;
+  QColor background;
+  for (QObject* child : window->findChildren<QObject*>()) {
+    if (!child->inherits("QQuickPopup")) continue;
+    ++popups;
+    if (!child->property("visible").toBool()) continue;
+    ++visibleToolTips;
+    CHECK(child->property("text").toString() ==
+          QStringLiteral("Launch strategy"));
+    if (auto* bg = child->property("background").value<QQuickItem*>()) {
+      background = bg->property("color").value<QColor>();
+    }
+  }
+  // The attached Qt ToolTip would add a second popup (and, being the Basic
+  // style, a white background) on Qt 6.12.
+  CHECK(popups == 1);
+  CHECK(visibleToolTips == 1);
+  CHECK(background == QColor(theme->elevate3()));
 }

@@ -26,6 +26,8 @@ class HeaderController : public QObject {
   Q_PROPERTY(QString launchState READ launchState WRITE setLaunchState NOTIFY
                  launchStateChanged)
   Q_PROPERTY(QString taskText READ taskText NOTIFY taskTextChanged)
+  Q_PROPERTY(int taskValue READ taskValue NOTIFY taskTextChanged)
+  Q_PROPERTY(int taskTotal READ taskTotal NOTIFY taskTextChanged)
   Q_PROPERTY(bool downloadsBusy READ downloadsBusy WRITE setDownloadsBusy NOTIFY
                  downloadsBusyChanged)
   Q_PROPERTY(bool downloadsProgressShown READ downloadsProgressShown NOTIFY
@@ -53,7 +55,11 @@ class HeaderController : public QObject {
   int strategyIndex() const { return m_strategyIndex; }
   bool unsavedChanges() const { return m_unsavedChanges; }
   const QString& launchState() const { return m_launchState; }
-  const QString& taskText() const { return m_taskText; }
+  QString taskText() const {
+    return m_refreshText.isEmpty() ? m_dbTaskText : m_refreshText;
+  }
+  int taskValue() const { return m_refreshText.isEmpty() ? 0 : m_refreshValue; }
+  int taskTotal() const { return m_refreshText.isEmpty() ? 0 : m_refreshTotal; }
   bool downloadsBusy() const { return m_downloadsBusy; }
   bool downloadsProgressShown() const { return m_downloadsProgressShown; }
   const QString& downloadsText() const { return m_downloadsText; }
@@ -64,6 +70,7 @@ class HeaderController : public QObject {
   void setUnsavedChanges(bool value);
   void setLaunchState(const QString& state);
   void setTaskText(const QString& text);
+  void setReloadProgress(const QString& text, int value, int total);
   void setDownloadsBusy(bool busy);
   void setDownloadsProgressShown(bool shown);
   void setDownloadsProgress(const QString& text, int value, int total);
@@ -113,7 +120,10 @@ class HeaderController : public QObject {
   int m_strategyIndex;
   bool m_unsavedChanges = false;
   QString m_launchState = QStringLiteral("idle");
-  QString m_taskText;
+  QString m_dbTaskText;
+  QString m_refreshText;
+  int m_refreshValue = 0;
+  int m_refreshTotal = 0;
   bool m_downloadsBusy = false;
   bool m_downloadsProgressShown = true;
   QString m_downloadsText;

@@ -52,27 +52,27 @@ Rectangle {
 
                 NavButton {
                     iconName: "home"
-                    ToolTip.text: "Home"
+                    tooltip: "Home"
                     onClicked: steamWorkshopPanel.navigateHome()
                 }
 
                 NavButton {
                     iconName: "chevron-left"
-                    ToolTip.text: "Back"
+                    tooltip: "Back"
                     enabled: webView.canGoBack
                     onClicked: webView.goBack()
                 }
 
                 NavButton {
                     iconName: "chevron"
-                    ToolTip.text: "Forward"
+                    tooltip: "Forward"
                     enabled: webView.canGoForward
                     onClicked: webView.goForward()
                 }
 
                 NavButton {
                     iconName: "trash"
-                    ToolTip.text: "Clear cache"
+                    tooltip: "Clear cache"
                     onClicked: {
                         // Stale Steam SSR JS in the disk cache fails SRI and gets
                         // blocked; drop it and reload once the clear completes.
@@ -83,7 +83,7 @@ Rectangle {
 
                 NavButton {
                     iconName: "refresh"
-                    ToolTip.text: "Reload"
+                    tooltip: "Reload"
                     onClicked: webView.reload()
                 }
 

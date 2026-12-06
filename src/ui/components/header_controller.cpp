@@ -64,10 +64,22 @@ void HeaderController::setLaunchState(const QString& state) {
 }
 
 void HeaderController::setTaskText(const QString& text) {
-  if (m_taskText != text) {
-    m_taskText = text;
+  if (m_dbTaskText != text) {
+    m_dbTaskText = text;
     emit taskTextChanged();
   }
+}
+
+void HeaderController::setReloadProgress(const QString& text, int value,
+                                         int total) {
+  if (m_refreshText == text && m_refreshValue == value &&
+      m_refreshTotal == total) {
+    return;
+  }
+  m_refreshText = text;
+  m_refreshValue = value;
+  m_refreshTotal = total;
+  emit taskTextChanged();
 }
 
 void HeaderController::setDownloadsBusy(bool busy) {

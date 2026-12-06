@@ -91,7 +91,8 @@ QCoro::Task<Result<providers::ModMap>> ModService::discoverOne(
 }
 
 QCoro::Task<Result<providers::ModMap>> ModService::collect(Profiler& timer,
-                                                           bool forceReparse) {
+                                                           bool forceReparse,
+                                                           bool emitProgress) {
   // Each provider profiles into its own tree, since their discoveries
   // interleave.
   auto scope = timer(QStringLiteral("discover"));
@@ -99,6 +100,15 @@ QCoro::Task<Result<providers::ModMap>> ModService::collect(Profiler& timer,
   // Shared by every provider of this refresh, and alive until all of them have
   // joined.
   providers::ScanBatch batch;
+  if (emitProgress) {
+    batch.setProgressCallback([this, forceReparse](int done, int total) {
+      reloadProgressChanged.notify(RefreshProgress{
+          forceReparse
+              ? QStringLiteral("Rescanning mods: %1 / %2").arg(done).arg(total)
+              : QStringLiteral("Refreshing mods: %1 / %2").arg(done).arg(total),
+          done, total});
+    });
+  }
   std::vector<std::unique_ptr<Profiler>> childTimers;
   std::vector<QCoro::Task<Result<providers::ModMap>>> tasks;
   childTimers.reserve(m_providers.size());
@@ -159,6 +169,12 @@ QCoro::Task<Result<void>> ModService::runRefreshPipeline(
     const QString& label, bool forceReparse, bool preserveUnsavedActive) {
   Profiler timer;
   auto scope = timer(QStringLiteral("mod_service.%1").arg(label));
+  const auto clearProgress =
+      qScopeGuard([this] { reloadProgressChanged.notify(RefreshProgress{}); });
+  reloadProgressChanged.notify(
+      RefreshProgress{forceReparse ? QStringLiteral("Rescanning all mods…")
+                                   : QStringLiteral("Refreshing mods…"),
+                      0, 0});
 
   // A forced rescan never reuses the startup discovery; a prefetch left behind
   // (only possible for a forced first refresh) is drained by close().
@@ -174,7 +190,7 @@ QCoro::Task<Result<void>> ModService::runRefreshPipeline(
     discovery = std::move(prefetched->discovery);
     impact = std::move(prefetched->impact);
   } else {
-    discovery = collect(discoverTimer, forceReparse);
+    discovery = collect(discoverTimer, forceReparse, /*emitProgress=*/true);
     impact = m_startupImpact.load();
   }
   Profiler diagnosticsTimer;
@@ -208,6 +224,8 @@ QCoro::Task<Result<void>> ModService::runRefreshPipeline(
     co_return std::unexpected(loaded.error());
   }
 
+  reloadProgressChanged.notify(
+      RefreshProgress{QStringLiteral("Updating diagnostics…"), 0, 0});
   m_ctx.diagnosticsService().rebuild(m_ctx.activeUuids(), &timer);
   spdlog::debug("Profile report:\n{}", timer.render().toStdString());
   modsChanged.notify(std::monostate{});

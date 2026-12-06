@@ -37,6 +37,7 @@ using px::modrim::AppConfig;
 using px::modrim::ConfigService;
 using px::modrim::CoreContext;
 using px::modrim::PathConfig;
+using px::modrim::RefreshProgress;
 using px::modrim::providers::BaseModProvider;
 using px::modrim::providers::FolderModProvider;
 using px::modrim::providers::ModDirectory;
@@ -211,6 +212,55 @@ class GatedProvider final : public BaseModProvider {
 };
 
 }  // namespace
+
+TEST_CASE("reload reports determinate progress and clears it") {
+  EventLoop loop;
+  QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+  const QString local = dir.filePath(QStringLiteral("local"));
+  REQUIRE(QDir().mkpath(local));
+  for (const char* name : {"a", "b", "c"}) {
+    makeMod(local, QString::fromUtf8(name),
+            QStringLiteral("progress.") + QString::fromUtf8(name));
+  }
+  auto ctx = makeContext(local);
+  auto& service = ctx->modService();
+  service.resetProviders(folderProviders(local));
+
+  std::vector<RefreshProgress> events;
+  const auto connection = service.reloadProgressChanged.connect(
+      [&events](const RefreshProgress& progress) {
+        events.push_back(progress);
+      });
+
+  service.prefetch();
+  REQUIRE(runAsync(service.reload(true)).has_value());
+
+  REQUIRE(!events.empty());
+  CHECK(events.front().text.contains(QStringLiteral("Rescanning all mods")));
+  CHECK(events.front().total == 0);
+
+  bool sawCounting = false;
+  int lastDone = 0;
+  for (const RefreshProgress& progress : events) {
+    if (!progress.text.startsWith(QStringLiteral("Rescanning mods:"))) {
+      continue;
+    }
+    CHECK(progress.total == 3);
+    CHECK(progress.done >= lastDone);
+    lastDone = progress.done;
+    sawCounting = true;
+  }
+  CHECK(sawCounting);
+  CHECK(lastDone == 3);
+
+  CHECK(events.back().text.isEmpty());
+  CHECK(events.back().done == 0);
+  CHECK(events.back().total == 0);
+
+  service.reloadProgressChanged.disconnect(connection);
+  runAsync(ctx->close());
+}
 
 TEST_CASE("overlapping reloads coalesce into one rerun") {
   EventLoop loop;

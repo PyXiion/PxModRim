@@ -466,13 +466,13 @@ Rectangle {
                     IconAction {
                         visible: root.hasInfo && root.info.canOpenFolder
                         iconName: "folder"
-                        ToolTip.text: "Open mod folder"
+                        tooltip: "Open mod folder"
                         onClicked: root.openFolder()
                     }
                     IconAction {
                         visible: root.hasInfo && root.info.url.length > 0
                         iconName: "link"
-                        ToolTip.text: root.hasInfo ? "Open mod URL: " + root.info.url : "Open mod URL"
+                        tooltip: root.hasInfo ? "Open mod URL: " + root.info.url : "Open mod URL"
                         onClicked: root.openUrl()
                     }
 
@@ -480,17 +480,27 @@ Rectangle {
                         visible: root.hasInfo && root.info.canUpdate && !root.updatingThis
                         enabled: !root.downloadsBusy
                         iconName: "download"
-                        ToolTip.text: root.downloadsBusy ? "Download in progress" : "Update from " + (root.hasInfo ? root.info.updateSource : "source")
+                        tooltip: root.downloadsBusy ? "Download in progress" : "Update from " + (root.hasInfo ? root.info.updateSource : "source")
                         onClicked: root.updateMods()
                     }
 
                     BusyIndicator {
+                        id: busyIndicator
                         visible: root.updatingThis
                         running: visible
                         implicitHeight: 24
                         implicitWidth: 24
-                        ToolTip.text: "Updating\u2026"
-                        ToolTip.visible: hovered
+
+                        HoverHandler { id: busyHover }
+
+                        Loader {
+                            active: busyHover.hovered
+                            sourceComponent: PxToolTip {
+                                parent: busyIndicator
+                                visible: true
+                                text: "Updating\u2026"
+                            }
+                        }
                     }
                 }
 
@@ -520,7 +530,7 @@ Rectangle {
                         IconAction {
                             visible: modelData.copy === true
                             iconName: "copy"
-                            ToolTip.text: "Copy"
+                            tooltip: "Copy"
                             onClicked: root.copyText(modelData.value)
                         }
                     }

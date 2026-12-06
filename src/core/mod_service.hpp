@@ -23,6 +23,14 @@ namespace px::modrim {
 class CoreContext;
 class ModWatcher;
 
+// Progress of a running reload, for the header progress bar. An empty `text`
+// means the reload finished; `total` 0 means indeterminate.
+struct RefreshProgress {
+  QString text;
+  int done = 0;
+  int total = 0;
+};
+
 // Orchestrates mod discovery and lifecycle across a set of providers.
 class ModService {
  public:
@@ -78,6 +86,8 @@ class ModService {
   void closeSync();
 
   Event<std::monostate> modsChanged;
+  // Drives the header progress bar while reload() parses mods.
+  Event<RefreshProgress> reloadProgressChanged;
   // An external ModsConfig.xml change arrived while the active order has
   // unsaved edits; the UI chooses reloadActiveFromDisk() or keepActiveEdits().
   Event<std::monostate> externalModsConfigChanged;
@@ -95,7 +105,8 @@ class ModService {
       providers::BaseModProvider& provider, Profiler& timer, bool forceReparse,
       providers::ScanBatch& batch);
   QCoro::Task<Result<providers::ModMap>> collect(Profiler& timer,
-                                                 bool forceReparse);
+                                                 bool forceReparse,
+                                                 bool emitProgress = false);
   QCoro::Task<void> drainPrefetch();
   QCoro::Task<Result<void>> runRefreshPipeline(const QString& label,
                                                bool forceReparse,

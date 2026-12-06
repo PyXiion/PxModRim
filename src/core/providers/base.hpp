@@ -7,6 +7,8 @@
 #include <QRunnable>
 #include <QString>
 #include <QThreadPool>
+#include <atomic>
+#include <functional>
 #include <memory>
 #include <type_traits>
 #include <utility>
@@ -112,11 +114,21 @@ QList<ModDirectory> scanModDirectory(const QString& modsPath,
 // classification.
 class ScanBatch {
  public:
+  using ProgressFn = std::function<void(int done, int total)>;
+
   // Entries for `path`, recording whether About/PublishedFileId.txt exists.
   // The first call scans; later calls reuse the snapshot.
   QList<ModDirectory> scan(const QString& path);
 
+  // Called with the running parse totals whenever they change. Used by
+  // ModService to drive the reload progress bar; runs on the calling thread.
+  void setProgressCallback(ProgressFn callback);
+  void addTotal(int delta);
+  void advance(int delta = 1);
+
  private:
+  void reportProgress();
+
   struct PathScan {
     QMutex mutex;
     bool done = false;
@@ -125,6 +137,10 @@ class ScanBatch {
 
   QHash<QString, std::shared_ptr<PathScan>> m_scans;
   QMutex m_mutex;
+  std::atomic<int> m_total{0};
+  std::atomic<int> m_done{0};
+  ProgressFn m_progress;
+  QMutex m_progressMutex;
 };
 
 class BaseModProvider {
@@ -155,14 +171,17 @@ class BaseModProvider {
   virtual QList<ModDirectory> scanDirectories(ScanBatch& batch) const = 0;
 
   // Loads metadata for `dirs`, using the cache where entries are still valid.
+  // `batch` receives parse progress when it is not null.
   QCoro::Task<Result<ModMap>> loadMods(QList<ModDirectory> dirs,
                                        QString targetVersion, Profiler& timer,
                                        MetadataCacheStore* metadataCache,
-                                       bool forceReparse);
+                                       bool forceReparse,
+                                       ScanBatch* batch = nullptr);
 
  private:
   QCoro::Task<Result<QList<ParsedMod>>> parseCandidates(
-      QList<ModCandidate> missing, QString targetVersion);
+      QList<ModCandidate> missing, QString targetVersion,
+      ScanBatch* batch = nullptr);
 
   QString m_providerId;
   QString m_color;

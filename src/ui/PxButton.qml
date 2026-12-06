@@ -25,6 +25,10 @@ Button {
     readonly property bool isGhost: variant === "ghost"
     readonly property bool isSolid: isPrimary || isSuccess || isDangerSolid
     readonly property bool iconOnly: text.length === 0 && iconName.length > 0
+    // Hover hint rendered by PxToolTip's loader below. Never Qt Quick
+    // Controls' attached tooltip properties: on Qt 6.12 those spawn a second,
+    // unstyled tooltip.
+    property string tooltip: ""
 
     implicitHeight: 32
     implicitWidth: iconOnly ? 32 : Math.max(implicitBackgroundWidth + leftInset + rightInset,
@@ -69,14 +73,14 @@ Button {
         : hovered ? Theme.textMain
         : Theme.textMuted
 
-    Accessible.name: text.length > 0 ? text : ToolTip.text
+    Accessible.name: text.length > 0 ? text : tooltip
 
     Loader {
-        active: control.hovered && control.ToolTip.text.length > 0
+        active: control.hovered && control.tooltip.length > 0
         sourceComponent: PxToolTip {
             parent: control
             visible: true
-            text: control.ToolTip.text
+            text: control.tooltip
         }
     }
 

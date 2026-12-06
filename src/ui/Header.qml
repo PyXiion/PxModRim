@@ -18,6 +18,15 @@ Rectangle {
     readonly property bool busy: c && c.downloadsBusy === true
     readonly property bool progressShown: c ? c.downloadsProgressShown !== false : true
     readonly property string task: c && c.taskText ? c.taskText : ""
+    // Downloads own the bar while they run; otherwise mod reload progress
+    // shows through taskValue/taskTotal.
+    readonly property bool downloadsActive: root.busy && root.progressShown
+    readonly property int barValue: downloadsActive
+                                    ? (c ? c.downloadsValue : 0)
+                                    : (c ? c.taskValue : 0)
+    readonly property int barTotal: downloadsActive
+                                    ? (c ? c.downloadsTotal : 0)
+                                    : (c ? c.taskTotal : 0)
     readonly property bool frameless: c ? c.isFrameless !== false : true
     readonly property string launchLabel: {
         if (!c)
@@ -302,12 +311,13 @@ Rectangle {
                 }
 
                 PxProgressBar {
+                    objectName: "headerProgressBar"
                     width: parent.width
                     visible: root.busy || root.task.length > 0
                     from: 0
-                    to: Math.max(root.c ? root.c.downloadsTotal : 1, 1)
-                    value: root.c ? root.c.downloadsValue : 0
-                    indeterminate: !root.busy || !root.c || root.c.downloadsTotal <= 0
+                    to: Math.max(root.barTotal, 1)
+                    value: root.barValue
+                    indeterminate: root.barTotal <= 0
                 }
             }
 
@@ -342,7 +352,7 @@ Rectangle {
                 iconName: "save"
                 variant: root.unsaved ? "primary" : "secondary"
                 iconColor: root.unsaved ? Theme.warning : "transparent"
-                ToolTip.text: "Save mod list (Ctrl+S)"
+                tooltip: "Save mod list (Ctrl+S)"
                 onClicked: if (root.c) root.c.save()
             }
 
@@ -365,7 +375,7 @@ Rectangle {
             text: "Sort"
             iconName: "sort"
             variant: "primary"
-            ToolTip.text: "Auto-sort mods"
+            tooltip: "Auto-sort mods"
             onClicked: if (root.c) root.c.autoSort()
         }
 
@@ -377,7 +387,7 @@ Rectangle {
                 bottomRightRadius: 0
                 z: hovered || visualFocus ? 1 : 0
                 iconName: "refresh"
-                ToolTip.text: "Refresh mods (F5)"
+                tooltip: "Refresh mods (F5)"
                 onClicked: if (root.c) root.c.refresh()
             }
 
@@ -388,7 +398,7 @@ Rectangle {
                 z: hovered || visualFocus ? 1 : 0
                 iconName: "chevron-down"
                 implicitWidth: 24
-                ToolTip.text: "Refresh options"
+                tooltip: "Refresh options"
                 onClicked: refreshMenu.popup(refreshChevron, 0, refreshChevron.height)
             }
         }
@@ -397,8 +407,8 @@ Rectangle {
             visible: root.c && root.c.downloadsAvailable
             variant: root.c && root.c.downloadsBusy ? "danger" : "secondary"
             iconName: root.c && root.c.downloadsBusy ? "close" : "download"
-            ToolTip.text: root.c && root.c.downloadsBusy
-                          ? "Stop download" : "Update downloaded mods"
+            tooltip: root.c && root.c.downloadsBusy
+                     ? "Stop download" : "Update downloaded mods"
             onClicked: if (root.c) root.c.updateMods()
         }
 
@@ -415,8 +425,8 @@ Rectangle {
                 iconName: "play"
                 text: root.launchLabel
                 enabled: !root.c || root.c.launchState === "idle"
-                ToolTip.text: root.c && root.c.launchState === "running"
-                              ? "Game is running" : "Launch game"
+                tooltip: root.c && root.c.launchState === "running"
+                         ? "Game is running" : "Launch game"
                 onClicked: if (root.c) root.c.launch()
             }
 
@@ -429,7 +439,7 @@ Rectangle {
                 variant: "success"
                 iconName: "chevron-down"
                 implicitWidth: 24
-                ToolTip.text: "Launch strategy"
+                tooltip: "Launch strategy"
                 onClicked: root.openStrategyMenu()
 
                 Rectangle {
@@ -451,21 +461,21 @@ Rectangle {
             PxButton {
                 variant: "ghost"
                 iconName: "minimize"
-                ToolTip.text: "Minimize"
+                tooltip: "Minimize"
                 onClicked: if (root.c) root.c.minimize()
             }
 
             PxButton {
                 variant: "ghost"
                 iconName: root.c && root.c.maximized ? "restore" : "maximize"
-                ToolTip.text: root.c && root.c.maximized ? "Restore" : "Maximize"
+                tooltip: root.c && root.c.maximized ? "Restore" : "Maximize"
                 onClicked: if (root.c) root.c.maximize()
             }
 
             PxButton {
                 variant: "danger"
                 iconName: "close"
-                ToolTip.text: "Close"
+                tooltip: "Close"
                 onClicked: if (root.c) root.c.closeWindow()
             }
         }

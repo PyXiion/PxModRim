@@ -88,6 +88,32 @@ QList<ModDirectory> ScanBatch::scan(const QString& path) {
   return entry->mods;
 }
 
+void ScanBatch::setProgressCallback(ProgressFn callback) {
+  QMutexLocker locker(&m_progressMutex);
+  m_progress = std::move(callback);
+}
+
+void ScanBatch::addTotal(int delta) {
+  m_total.fetch_add(delta);
+  reportProgress();
+}
+
+void ScanBatch::advance(int delta) {
+  m_done.fetch_add(delta);
+  reportProgress();
+}
+
+void ScanBatch::reportProgress() {
+  ProgressFn callback;
+  {
+    QMutexLocker locker(&m_progressMutex);
+    callback = m_progress;
+  }
+  if (callback) {
+    callback(m_done.load(), m_total.load());
+  }
+}
+
 BaseModProvider::BaseModProvider(QString providerId, QString color,
                                  QString path, QThreadPool* pool)
     : m_providerId(std::move(providerId)),
@@ -116,7 +142,7 @@ QCoro::Task<Result<ModMap>> BaseModProvider::discover(
   }
 
   auto discovered = co_await loadMods(std::move(dirs), std::move(targetVersion),
-                                      tm, metadataCache, forceReparse);
+                                      tm, metadataCache, forceReparse, batch);
   if (discovered) {
     spdlog::info("{} discovered {} mods", m_providerId.toStdString(),
                  discovered->size());
@@ -126,7 +152,7 @@ QCoro::Task<Result<ModMap>> BaseModProvider::discover(
 
 QCoro::Task<Result<ModMap>> BaseModProvider::loadMods(
     QList<ModDirectory> dirs, QString targetVersion, Profiler& timer,
-    MetadataCacheStore* metadataCache, bool forceReparse) {
+    MetadataCacheStore* metadataCache, bool forceReparse, ScanBatch* batch) {
   QList<ModCandidate> candidates;
   candidates.reserve(dirs.size());
   for (const ModDirectory& dir : dirs) {
@@ -150,9 +176,12 @@ QCoro::Task<Result<ModMap>> BaseModProvider::loadMods(
   }
 
   if (!missing.isEmpty()) {
+    if (batch) {
+      batch->addTotal(static_cast<int>(missing.size()));
+    }
     auto scope = timer("parse_xml");
     Result<QList<ParsedMod>> parsed =
-        co_await parseCandidates(missing, targetVersion);
+        co_await parseCandidates(missing, targetVersion, batch);
     if (!parsed) {
       co_return std::unexpected(parsed.error());
     }
@@ -184,7 +213,7 @@ QCoro::Task<Result<ModMap>> BaseModProvider::loadMods(
 }
 
 QCoro::Task<Result<QList<ParsedMod>>> BaseModProvider::parseCandidates(
-    QList<ModCandidate> missing, QString targetVersion) {
+    QList<ModCandidate> missing, QString targetVersion, ScanBatch* batch) {
   QList<QFuture<Result<ParsedMod>>> pending;
   pending.reserve(missing.size());
   for (const ModCandidate& candidate : missing) {
@@ -197,6 +226,9 @@ QCoro::Task<Result<QList<ParsedMod>>> BaseModProvider::parseCandidates(
   parsed.reserve(missing.size());
   for (QFuture<Result<ParsedMod>>& future : pending) {
     Result<ParsedMod> item = co_await future;
+    if (batch) {
+      batch->advance(1);
+    }
     if (!item) {
       co_return std::unexpected(item.error());
     }

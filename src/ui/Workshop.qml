@@ -434,7 +434,7 @@ Rectangle {
                                     visible: root.detail.kind === "collection" && root.detail.state === "installed"
                                     text: "Activate only this pack"
                                     variant: "warning"
-                                    ToolTip.text: "Activate this collection and its dependencies, deactivate every other Workshop mod"
+                                    tooltip: "Activate this collection and its dependencies, deactivate every other Workshop mod"
                                     onClicked: workshopPanel.activateOnlyCollection()
                                 }
                                 PxButton {

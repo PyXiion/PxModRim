@@ -240,6 +240,11 @@ MainWindow::MainWindow(AppContext& app, QWidget* parent)
       [this](const QString& message) { m_toasts->info(message); });
   m_taskConnection = diagnostics.backgroundTaskChanged.connect(
       [this](const QString& text) { m_headerController->setTaskText(text); });
+  m_reloadProgressConnection = m_ctx.modService().reloadProgressChanged.connect(
+      [this](const RefreshProgress& progress) {
+        m_headerController->setReloadProgress(progress.text, progress.done,
+                                              progress.total);
+      });
   m_warningConnection = diagnostics.warningRaised.connect(
       [this](const QString& message) { m_toasts->warning(message); });
   auto& downloads = m_ctx.downloads();
@@ -295,6 +300,8 @@ MainWindow::~MainWindow() {
   diagnostics.diagnosticsSummaryChanged.disconnect(m_diagnosticsConnection);
   diagnostics.statusMessageChanged.disconnect(m_statusConnection);
   diagnostics.backgroundTaskChanged.disconnect(m_taskConnection);
+  m_ctx.modService().reloadProgressChanged.disconnect(
+      m_reloadProgressConnection);
   diagnostics.warningRaised.disconnect(m_warningConnection);
   auto& downloads = m_ctx.downloads();
   downloads.busyChanged.disconnect(m_downloadBusyConnection);
@@ -566,8 +573,6 @@ void MainWindow::changeEvent(QEvent* event) {
 }
 
 QCoro::Task<void> MainWindow::reloadMods(bool full) {
-  m_toasts->info(full ? QStringLiteral("Rescanning all mods…")
-                      : QStringLiteral("Refreshing mods…"));
   const auto count = co_await m_app.refreshMods(full);
   if (!count) {
     m_toasts->error(count.error().message);

@@ -16,6 +16,7 @@
 #include "core/config.hpp"
 #include "core/downloads/types.hpp"
 #include "core/events.hpp"
+#include "core/mod_service.hpp"
 #include "core/models/view/diagnostics.hpp"
 #include "core/services/update_service.hpp"
 #include "ui/qml_view.hpp"
@@ -66,6 +67,8 @@ class AppController : public QObject {
       bool unsavedChanges READ unsavedChanges NOTIFY unsavedChangesChanged)
   Q_PROPERTY(QString launchState READ launchState NOTIFY launchStateChanged)
   Q_PROPERTY(QString taskText READ taskText NOTIFY taskTextChanged)
+  Q_PROPERTY(int taskValue READ taskValue NOTIFY taskTextChanged)
+  Q_PROPERTY(int taskTotal READ taskTotal NOTIFY taskTextChanged)
   Q_PROPERTY(bool downloadsBusy READ downloadsBusy NOTIFY downloadsBusyChanged)
   Q_PROPERTY(bool downloadsProgressShown READ downloadsProgressShown NOTIFY
                  downloadsProgressShownChanged)
@@ -146,7 +149,11 @@ class AppController : public QObject {
   bool maximized() const { return m_maximized; }
   bool unsavedChanges() const { return m_unsavedChanges; }
   const QString& launchState() const { return m_launchState; }
-  const QString& taskText() const { return m_taskText; }
+  QString taskText() const {
+    return m_refreshText.isEmpty() ? m_dbTaskText : m_refreshText;
+  }
+  int taskValue() const { return m_refreshText.isEmpty() ? 0 : m_refreshValue; }
+  int taskTotal() const { return m_refreshText.isEmpty() ? 0 : m_refreshTotal; }
   bool downloadsBusy() const { return m_downloadsBusy; }
   bool downloadsProgressShown() const { return m_downloadsProgressShown; }
   const QString& downloadsText() const { return m_downloadsText; }
@@ -290,6 +297,7 @@ class AppController : public QObject {
   void setDownloadsBusy(bool busy);
   void setDownloadsProgress(const QString& text, int value, int total);
   void setTaskText(const QString& text);
+  void setReloadProgress(const QString& text, int value, int total);
   void onDownloadsFinished(const DownloadResult& result);
   void onExternalModsConfigChanged();
 
@@ -352,7 +360,10 @@ class AppController : public QObject {
   bool m_externalPromptOpen = false;
   bool m_modalOpen = false;
   QString m_launchState = QStringLiteral("idle");
-  QString m_taskText;
+  QString m_dbTaskText;
+  QString m_refreshText;
+  int m_refreshValue = 0;
+  int m_refreshTotal = 0;
   QString m_downloadsText;
   QString m_activeProfileName;
   QString m_watcherStatusText;
@@ -367,6 +378,7 @@ class AppController : public QObject {
   Event<DiagnosticsSummary>::Id m_diagnosticsConnection = 0;
   Event<QString>::Id m_statusConnection = 0;
   Event<QString>::Id m_taskConnection = 0;
+  Event<RefreshProgress>::Id m_reloadProgressConnection = 0;
   Event<QString>::Id m_warningConnection = 0;
   Event<QString>::Id m_downloadStatusConnection = 0;
   Event<bool>::Id m_downloadBusyConnection = 0;

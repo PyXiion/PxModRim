@@ -205,7 +205,7 @@ Item {
                     enabled: !card.leaving
                     variant: "ghost"
                     iconName: "close"
-                    ToolTip.text: "Dismiss"
+                    tooltip: "Dismiss"
                     onClicked: card.leave()
                 }
             }

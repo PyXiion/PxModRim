@@ -103,7 +103,7 @@ Rectangle {
                     variant: "ghost"
                     iconName: banner.favourite ? "star-filled" : "star"
                     iconColor: banner.favourite ? Theme.warning : "transparent"
-                    ToolTip.text: banner.favourite ? "Remove from favourites" : "Add to favourites"
+                    tooltip: banner.favourite ? "Remove from favourites" : "Add to favourites"
                     onClicked: workshopPanel.toggleFavourite(banner.itemId)
                 }
                 Text {
