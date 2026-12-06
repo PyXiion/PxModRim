@@ -13,34 +13,50 @@ constexpr QLatin1StringView kWarning{"warning"};
 constexpr QLatin1StringView kError{"error"};
 }  // namespace
 
-QmlToastNotifier::QmlToastNotifier(QObject* parent) : QObject(parent) {}
+QmlToastNotifier::QmlToastNotifier(QObject* parent)
+    : QAbstractListModel(parent) {}
 
 QmlToastNotifier::~QmlToastNotifier() = default;
 
-QVariantList QmlToastNotifier::toasts() const {
-  QVariantList list;
-  list.reserve(static_cast<qsizetype>(m_toasts.size()));
-  for (const auto& toast : m_toasts) {
-    list.append(
-        QVariantMap{{QStringLiteral("id"), toast.id},
-                    {QStringLiteral("message"), toast.message},
-                    {QStringLiteral("level"), toast.level},
-                    {QStringLiteral("actionLabel"), toast.actionLabel}});
-  }
-  return list;
+int QmlToastNotifier::rowCount(const QModelIndex& parent) const {
+  return parent.isValid() ? 0 : static_cast<int>(m_toasts.size());
 }
 
-void QmlToastNotifier::dismiss(int id) {
-  if (!drop(id)) return;
-  emit toastsChanged();
+QVariant QmlToastNotifier::data(const QModelIndex& index, int role) const {
+  if (!index.isValid() || index.row() < 0 ||
+      index.row() >= static_cast<int>(m_toasts.size())) {
+    return {};
+  }
+  const ToastEntry& entry = m_toasts[static_cast<std::size_t>(index.row())];
+  switch (role) {
+    case Qt::DisplayRole:
+    case kMessageRole:
+      return entry.message;
+    case kToastIdRole:
+      return entry.id;
+    case kLevelRole:
+      return entry.level;
+    case kActionLabelRole:
+      return entry.actionLabel;
+    default:
+      return {};
+  }
 }
+
+QHash<int, QByteArray> QmlToastNotifier::roleNames() const {
+  return {{kToastIdRole, "toastId"},
+          {kMessageRole, "message"},
+          {kLevelRole, "level"},
+          {kActionLabelRole, "actionLabel"}};
+}
+
+void QmlToastNotifier::dismiss(int id) { drop(id); }
 
 void QmlToastNotifier::triggerAction(int id) {
   const auto found = m_indexById.constFind(id);
   if (found == m_indexById.cend()) return;
   auto action = m_toasts[static_cast<std::size_t>(*found)].action;
   drop(id);
-  emit toastsChanged();
   if (action) action();
 }
 
@@ -54,7 +70,7 @@ void QmlToastNotifier::setHovered(int id, bool hovered) {
     for (auto& other : m_toasts) {
       if (other.id == id || !other.hovered) continue;
       other.hovered = false;
-      if (other.timer) startTimer(other);
+      startTimer(other);
     }
   }
   ToastEntry& entry = m_toasts[static_cast<std::size_t>(*found)];
@@ -89,13 +105,23 @@ void QmlToastNotifier::error(const QString& message, int durationMs) {
 void QmlToastNotifier::push(QString message, const QString& level,
                             int durationMs, QString actionLabel,
                             std::function<void()> action) {
+  const int duration = std::max(durationMs, 0);
+  const bool full = static_cast<int>(m_toasts.size()) >= kMaxVisible;
+  const bool hasAutoDismiss =
+      std::any_of(m_toasts.begin(), m_toasts.end(),
+                  [](const ToastEntry& entry) { return entry.timer; });
+  // A timed toast against kMaxVisible persistent ones would be pruned the
+  // moment it is inserted; skip it instead of allocating a timer nobody sees.
+  if (duration > 0 && full && !hasAutoDismiss) return;
+
   ToastEntry entry;
   entry.id = m_nextId++;
   entry.message = std::move(message);
   entry.level = level;
-  entry.actionLabel = std::move(actionLabel);
   entry.action = std::move(action);
-  entry.remainingMs = std::max(durationMs, 0);
+  // Without a callback the label is dead weight; the overlay hides it.
+  if (entry.action) entry.actionLabel = std::move(actionLabel);
+  entry.remainingMs = duration;
   if (entry.remainingMs > 0) {
     const int id = entry.id;
     entry.timer = new QTimer(this);
@@ -105,50 +131,60 @@ void QmlToastNotifier::push(QString message, const QString& level,
     entry.timer->start();
   }
 
-  m_indexById.insert(entry.id, static_cast<int>(m_toasts.size()));
-  m_toasts.push_back(std::move(entry));
+  beginInsertRows({}, 0, 0);
+  m_toasts.insert(m_toasts.begin(), std::move(entry));
+  reindex();
+  endInsertRows();
   pruneOverflow();
-  emit toastsChanged();
 }
 
 bool QmlToastNotifier::drop(int id) {
   const auto found = m_indexById.constFind(id);
   if (found == m_indexById.cend()) return false;
-  const auto index = static_cast<std::size_t>(*found);
-  if (QTimer* timer = m_toasts[index].timer) {
+  const int row = *found;
+  beginRemoveRows({}, row, row);
+  if (QTimer* timer = m_toasts[static_cast<std::size_t>(row)].timer) {
     timer->stop();
     timer->deleteLater();
   }
-  m_toasts.erase(m_toasts.begin() + static_cast<std::ptrdiff_t>(index));
+  m_toasts.erase(m_toasts.begin() + row);
+  reindex();
+  endRemoveRows();
+  return true;
+}
+
+void QmlToastNotifier::reindex() {
   m_indexById.clear();
   for (std::size_t i = 0; i < m_toasts.size(); ++i) {
     m_indexById.insert(m_toasts[i].id, static_cast<int>(i));
   }
-  return true;
 }
 
 void QmlToastNotifier::startTimer(ToastEntry& entry) {
-  if (entry.remainingMs <= 0) return;
+  if (!entry.timer || entry.timer->isActive() || entry.remainingMs <= 0) return;
   entry.timer->setInterval(entry.remainingMs);
   entry.timer->start();
 }
 
 void QmlToastNotifier::pauseTimer(ToastEntry& entry) {
+  // remainingTime() is only meaningful while the timer runs; a stopped timer
+  // must keep the remainder recorded by its earlier pause.
+  if (!entry.timer || !entry.timer->isActive()) return;
   entry.remainingMs = std::max(entry.timer->remainingTime(), 1);
   entry.timer->stop();
 }
 
 void QmlToastNotifier::pruneOverflow() {
   while (static_cast<int>(m_toasts.size()) > kMaxVisible) {
-    // An auto-dismissing toast may be dropped without losing anything the user
-    // can still act on; a persistent one is only the last resort.
-    const auto autoDismiss = std::find_if(
-        m_toasts.begin(), m_toasts.end(),
-        [](const ToastEntry& entry) { return entry.timer != nullptr; });
+    // Rows are newest first, so the last auto-dismissing toast is the oldest
+    // one that can go without losing anything the user can still act on; a
+    // persistent toast is only the last resort.
+    const auto autoDismiss =
+        std::find_if(m_toasts.rbegin(), m_toasts.rend(),
+                     [](const ToastEntry& entry) { return entry.timer; });
     const auto victim =
-        autoDismiss == m_toasts.end() ? m_toasts.begin() : autoDismiss;
-    const int id = victim->id;
-    drop(id);
+        autoDismiss == m_toasts.rend() ? m_toasts.rbegin() : autoDismiss;
+    drop(victim->id);
   }
 }
 

@@ -24,6 +24,16 @@ class FileDialogService : public QObject {
   explicit FileDialogService(QWidget* parentWidget = nullptr,
                              QObject* parent = nullptr);
 
+  // The next picker's parent: an active modal window must not be covered by a
+  // picker parented only to the main window.
+  static QWidget* resolveDialogParent(QWidget* fallback, QWidget* modal);
+
+  // Base directory for a save picker. A file path resolves to its directory;
+  // a relative default name with no directory resolves against the working
+  // directory, so selectFile() does not guess a location.
+  static QString saveBaseDirectory(const QString& initialDir,
+                                   const QString& defaultName);
+
   QCoro::Task<std::optional<QString>> pickDirectory(QString title,
                                                     QString initialDir = {});
   QCoro::Task<std::optional<QString>> pickOpenFile(QString title,
@@ -45,6 +55,8 @@ class FileDialogService : public QObject {
                                               QString initialDir = {});
 
  private:
+  QWidget* effectiveParent() const;
+
   QCoro::Task<std::optional<QString>> run(QFileDialog* dialog);
 
   // QML cannot see std::optional in a QmlTask, so the invokables resolve to

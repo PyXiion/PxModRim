@@ -15,13 +15,23 @@
 #include "ui/theme/constants.hpp"
 
 namespace px::modrim {
+namespace {
+QRegularExpression optimizedPattern(
+    const QString& pattern, QRegularExpression::PatternOptions options = {}) {
+  QRegularExpression expression(pattern, options);
+  expression.optimize();
+  return expression;
+}
+}  // namespace
+
 QString initials(const QString& title) {
-  static const QRegularExpression tags(R"([\[(][^\])]*[\])])");
-  static const QRegularExpression words(
+  static const QRegularExpression tags =
+      optimizedPattern(R"([\[(][^\])]*[\])])");
+  static const QRegularExpression words = optimizedPattern(
       R"([^\W_]+)", QRegularExpression::UseUnicodePropertiesOption);
-  static const QRegularExpression camel(
-      R"([A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+|[^\W\d_a-zA-Z]+)",
-      QRegularExpression::UseUnicodePropertiesOption);
+  static const QRegularExpression camel =
+      optimizedPattern(R"([A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+|[^\W\d_a-zA-Z]+)",
+                       QRegularExpression::UseUnicodePropertiesOption);
   static const QSet<QString> stop{"a",   "an", "and", "for", "of",
                                   "the", "to", "in",  "on"};
   QString stripped = title;
@@ -79,6 +89,7 @@ void blob(QPainter& painter, double x, double y, double radius,
 }
 }  // namespace
 QImage generatePreview(const QString& title, int width, int height) {
+  if (width <= 0 || height <= 0) return {};
   static QMutex mutex;
   static QCache<QString, QImage> cache(16);
   const QString key =

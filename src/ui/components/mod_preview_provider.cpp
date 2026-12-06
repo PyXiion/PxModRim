@@ -4,8 +4,8 @@
 #include <QFileInfo>
 #include <QPainter>
 #include <QUrl>
+#include <QUrlQuery>
 #include <algorithm>
-#include <utility>
 
 #include "ui/components/procedural_preview.hpp"
 
@@ -16,17 +16,11 @@ namespace {
 constexpr int kDefaultWidth = 480;
 constexpr int kDefaultHeight = 270;
 constexpr QLatin1StringView kPreviewFile{"About/Preview.png"};
+constexpr QLatin1StringView kIdPrefix{"image://modpreviews/"};
 
-// The provider id keeps the raw URL query, so the values are still
-// percent-encoded (QML's encodeURIComponent).
-QString queryValue(const QString& query, const QString& key) {
-  const QString prefix = key + QLatin1Char('=');
-  for (const QString& param : query.split(QLatin1Char('&'))) {
-    if (param.startsWith(prefix)) {
-      return QUrl::fromPercentEncoding(param.mid(prefix.size()).toUtf8());
-    }
-  }
-  return {};
+// QML passes the provider-relative id, but a full image URL is accepted too.
+QString queryValue(const QUrlQuery& query, const QString& key) {
+  return query.queryItemValue(key, QUrl::FullyDecoded);
 }
 
 struct PreviewRequest {
@@ -35,14 +29,23 @@ struct PreviewRequest {
 };
 
 PreviewRequest parseRequest(const QString& id) {
-  const qsizetype questionMark = id.indexOf(QLatin1Char('?'));
-  const QString name = questionMark < 0 ? id : id.left(questionMark);
-  const QString query = questionMark < 0 ? QString{} : id.mid(questionMark + 1);
-  PreviewRequest request{queryValue(query, QStringLiteral("path")),
-                         queryValue(query, QStringLiteral("title"))};
-  // The design doc also spells the URL as image://modpreviews/<encoded-path>.
-  if (request.path.isEmpty() && !name.isEmpty() && name != u"preview") {
+  QString rest = id;
+  if (rest.startsWith(kIdPrefix)) rest.remove(0, kIdPrefix.size());
+  const qsizetype hash = rest.indexOf(QLatin1Char('#'));
+  if (hash >= 0) rest.truncate(hash);
+  const qsizetype questionMark = rest.indexOf(QLatin1Char('?'));
+  const QString name = questionMark < 0 ? rest : rest.left(questionMark);
+  const QUrlQuery query(questionMark < 0 ? QString{}
+                                         : rest.mid(questionMark + 1));
+
+  PreviewRequest request;
+  if (name == u"preview" || name == u"preview/" || name.isEmpty()) {
+    request.path = queryValue(query, QStringLiteral("path"));
+    request.title = queryValue(query, QStringLiteral("title"));
+  } else {
+    // The design doc also spells the URL as image://modpreviews/<encoded-path>.
     request.path = QUrl::fromPercentEncoding(name.toUtf8());
+    request.title = queryValue(query, QStringLiteral("title"));
   }
   return request;
 }
@@ -76,23 +79,46 @@ QImage coverImage(const QImage& source, const QSize& target) {
   return result;
 }
 
+// A single requested axis keeps the source ratio; a fully invalid request is
+// the procedural banner's default ratio.
+QSize sizedToRequest(const QSize& requested, int width, int height) {
+  QSize target = requested;
+  if (target.width() <= 0 && target.height() <= 0) {
+    return QSize(width, height);
+  }
+  if (target.width() <= 0) {
+    target.setWidth(std::max(
+        1, qRound(static_cast<double>(target.height()) * width / height)));
+  } else if (target.height() <= 0) {
+    target.setHeight(std::max(
+        1, qRound(static_cast<double>(target.width()) * height / width)));
+  }
+  return target;
+}
+
 }  // namespace
 
 ModPreviewImageProvider::ModPreviewImageProvider()
-    : QQuickImageProvider(QQuickImageProvider::Image) {}
+    : QQuickImageProvider(
+          QQuickImageProvider::Image,
+          QQmlImageProviderBase::ForceAsynchronousImageLoading) {}
 
 QImage ModPreviewImageProvider::requestImage(const QString& id, QSize* size,
                                              const QSize& requestedSize) {
   const PreviewRequest request = parseRequest(id);
-  const QSize target = requestedSize.width() > 0 && requestedSize.height() > 0
-                           ? requestedSize
-                           : QSize(kDefaultWidth, kDefaultHeight);
 
   QImage image = loadPreview(request.path);
   if (image.isNull()) {
+    const QSize target =
+        sizedToRequest(requestedSize, kDefaultWidth, kDefaultHeight);
     image = generatePreview(request.title, target.width(), target.height());
-  } else {
-    image = coverImage(image, target);
+  } else if (requestedSize.width() > 0 && requestedSize.height() > 0) {
+    image = coverImage(image, requestedSize);
+  } else if (requestedSize.width() > 0 || requestedSize.height() > 0) {
+    const QSize target =
+        sizedToRequest(requestedSize, image.width(), image.height());
+    image =
+        image.scaled(target, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
   }
 
   if (size) *size = image.size();

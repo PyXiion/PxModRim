@@ -3,15 +3,20 @@ import QtQuick.Controls
 import QtQuick.Layouts
 
 // Bottom-right toast stack. Driven by QmlToastNotifier through the `model`
-// property: the notifier owns durations, hover pausing and the visible cap, so
-// this file only renders `model` and reports dismissal, actions and hover.
+// property: the notifier is the list model and owns durations, hover pausing
+// and the visible cap, so this file only renders its rows and reports
+// dismissal, actions and hover.
 Item {
     id: root
 
-    // QmlToastNotifier, e.g. `model: toasts` from the app window's context.
+    // QmlToastNotifier, e.g. `toasts` from the app window's context.
     property var model: null
+    // Kept so a model swap can release the old notifier's paused card.
+    property var previousModel: null
+    // The notifier id whose auto-dismiss timer the pointer holds.
+    property int hoveredId: -1
 
-    readonly property int count: model ? model.toasts.length : 0
+    readonly property int count: stack.count
 
     implicitWidth: 344
     implicitHeight: stack.contentHeight
@@ -19,6 +24,14 @@ Item {
 
     Accessible.role: Accessible.Notification
     Accessible.name: count + " notifications"
+
+    onModelChanged: {
+        if (previousModel && previousModel !== model && hoveredId >= 0)
+            previousModel.setHovered(hoveredId, false)
+        previousModel = model
+        hoveredId = -1
+        Qt.callLater(root.updateHovered)
+    }
 
     function levelColor(level) {
         return level === "success" ? Theme.success
@@ -46,8 +59,9 @@ Item {
             + "?color=" + encodeURIComponent(root.levelColor(level))
     }
 
-    // A non-interactive list so a model removal (auto-dismiss, overflow) glides
-    // the remaining cards into place instead of jumping.
+    // Rows arrive newest first and the view lays them out bottom-up, so a push
+    // adds a card at the bottom and only moves the survivors; the model's
+    // insert/remove notifications keep every other delegate alive.
     ListView {
         id: stack
 
@@ -58,67 +72,61 @@ Item {
         interactive: false
         boundsBehavior: Flickable.StopAtBounds
         spacing: 8
-        model: root.model ? root.model.toasts : []
-
-        // One handler for the whole stack: a pointer hovers at most one card,
-        // and a card removed while hovered cannot strand a paused timer.
-        property int hoveredId: -1
-
-        HoverHandler {
-            id: pointer
-
-            onHoveredChanged: stack.updateHovered()
-            onPointChanged: stack.updateHovered()
-        }
-
-        function updateHovered() {
-            if (!root.model) return
-            var id = -1
-            if (pointer.hovered) {
-                const point = pointer.point.position
-                const at = stack.indexAt(point.x, point.y + stack.contentY)
-                if (at >= 0 && at < root.model.toasts.length)
-                    id = root.model.toasts[at].id
-            }
-            if (id === stack.hoveredId) return
-            if (stack.hoveredId >= 0) root.model.setHovered(stack.hoveredId, false)
-            stack.hoveredId = id
-            if (id >= 0) root.model.setHovered(id, true)
-        }
+        verticalLayoutDirection: ListView.BottomToTop
+        model: root.model
 
         displaced: Transition {
             NumberAnimation { properties: "y"; duration: 140; easing.type: Easing.OutCubic }
         }
 
+        // Rows moving under a still pointer change which card is hovered.
+        onCountChanged: Qt.callLater(root.updateHovered)
+        onContentHeightChanged: Qt.callLater(root.updateHovered)
+
+        // One handler for the whole stack: a pointer hovers at most one card,
+        // and a card removed while hovered cannot strand a paused timer. It
+        // lives inside the view so its point is in the view's coordinates.
+        HoverHandler {
+            id: pointer
+
+            onHoveredChanged: Qt.callLater(root.updateHovered)
+            onPointChanged: Qt.callLater(root.updateHovered)
+        }
+
         delegate: Rectangle {
             id: card
 
-            required property var modelData
+            required property int toastId
+            required property string message
+            required property string level
+            required property string actionLabel
 
-            // The notifier keeps the oldest entry first, so the newest card
-            // lands at the bottom of the stack.
             property bool shown: false
             property bool leaving: false
 
             width: stack.width
-            height: layout.implicitHeight + 20
+            implicitHeight: layout.implicitHeight + 20
+            height: implicitHeight
             radius: Theme.radiusMd
             border.width: 1
-            border.color: root.levelColor(modelData.level)
+            border.color: root.levelColor(level)
             color: Theme.elevate2
             clip: true
             opacity: shown && !leaving ? 1 : 0
-            x: shown && !leaving ? 0 : 24
+            // The view places the card, so the entrance slide is a transform.
+            transform: Translate {
+                x: card.shown && !card.leaving ? 0 : 24
+                Behavior on x {
+                    NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+                }
+            }
 
             Behavior on opacity {
                 NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
             }
-            Behavior on x {
-                NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
-            }
 
             // The close button fades the card out before the notifier drops the
-            // entry, so the stack does not jump.
+            // row, so the stack does not jump.
             function leave() {
                 if (leaving) return
                 leaving = true
@@ -128,22 +136,25 @@ Item {
             Timer {
                 id: leaveTimer
                 interval: 140
-                onTriggered: root.model.dismiss(card.modelData.id)
+                onTriggered: {
+                    if (root.model)
+                        root.model.dismiss(card.toastId)
+                }
             }
 
-            Component.onCompleted: Qt.callLater(function () { card.shown = true })
+            Component.onCompleted: Qt.callLater(function () {
+                if (card)
+                    card.shown = true
+            })
 
             RowLayout {
                 id: layout
 
                 anchors.left: parent.left
                 anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.bottom: parent.bottom
+                anchors.verticalCenter: parent.verticalCenter
                 anchors.leftMargin: 12
                 anchors.rightMargin: 8
-                anchors.topMargin: 10
-                anchors.bottomMargin: 10
                 spacing: 10
 
                 Rectangle {
@@ -151,11 +162,11 @@ Item {
                     Layout.preferredHeight: 26
                     Layout.alignment: Qt.AlignVCenter
                     radius: Theme.radiusSm
-                    color: root.levelBg(card.modelData.level)
+                    color: root.levelBg(card.level)
 
                     LevelIcon {
                         anchors.centerIn: parent
-                        level: card.modelData.level
+                        level: card.level
                     }
                 }
 
@@ -166,7 +177,8 @@ Item {
 
                     Text {
                         Layout.fillWidth: true
-                        text: card.modelData.message
+                        text: card.message
+                        textFormat: Text.PlainText
                         color: Theme.textMain
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.fontSizeSm
@@ -176,11 +188,13 @@ Item {
                     }
 
                     PxButton {
-                        visible: (card.modelData.actionLabel || "").length > 0
+                        visible: card.actionLabel.length > 0
+                        enabled: !card.leaving
+                        Layout.maximumWidth: parent.width
                         implicitHeight: 24
                         variant: "ghost"
-                        text: card.modelData.actionLabel || ""
-                        onClicked: root.model.triggerAction(card.modelData.id)
+                        text: card.actionLabel
+                        onClicked: root.model.triggerAction(card.toastId)
                     }
                 }
 
@@ -188,6 +202,7 @@ Item {
                     Layout.alignment: Qt.AlignVCenter
                     implicitWidth: 24
                     implicitHeight: 24
+                    enabled: !card.leaving
                     variant: "ghost"
                     iconName: "close"
                     ToolTip.text: "Dismiss"
@@ -195,5 +210,22 @@ Item {
                 }
             }
         }
+    }
+
+    function updateHovered() {
+        if (!model) return
+        var id = -1
+        if (pointer.hovered) {
+            const point = pointer.point.position
+            const row = stack.indexAt(point.x, point.y + stack.contentY)
+            const card = row >= 0 ? stack.itemAtIndex(row) : null
+            // A card already fading out no longer owns the hover.
+            if (card && !card.leaving)
+                id = card.toastId
+        }
+        if (id === hoveredId) return
+        if (hoveredId >= 0) model.setHovered(hoveredId, false)
+        hoveredId = id
+        if (id >= 0) model.setHovered(id, true)
     }
 }

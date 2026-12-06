@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Layouts
 
 Button {
     id: control
@@ -79,16 +80,20 @@ Button {
         implicitHeight: content.implicitHeight
         opacity: control.enabled ? 1 : Theme.disabledOpacity
 
-        Row {
+        RowLayout {
             id: content
             anchors.centerIn: parent
             spacing: 6
+            // Text buttons shrink with the button; icon-only ones keep their
+            // icon size and overflow the padding instead of squeezing it.
+            width: control.text.length > 0 ? Math.min(implicitWidth, parent.width)
+                                           : implicitWidth
 
             Image {
                 visible: control.iconName.length > 0
-                anchors.verticalCenter: parent.verticalCenter
-                width: 16
-                height: 16
+                Layout.preferredWidth: 16
+                Layout.preferredHeight: 16
+                Layout.alignment: Qt.AlignVCenter
                 sourceSize.width: 16
                 sourceSize.height: 16
                 rotation: control.iconRotation
@@ -97,10 +102,12 @@ Button {
 
             Text {
                 visible: control.text.length > 0
-                anchors.verticalCenter: parent.verticalCenter
+                Layout.fillWidth: true
+                Layout.alignment: Qt.AlignVCenter
                 text: control.text
                 font: control.font
                 color: control.foreground
+                elide: Text.ElideRight
             }
         }
     }

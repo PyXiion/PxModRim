@@ -1,9 +1,8 @@
 #pragma once
 
+#include <QAbstractListModel>
 #include <QHash>
-#include <QObject>
 #include <QString>
-#include <QVariantList>
 #include <functional>
 #include <vector>
 
@@ -13,23 +12,31 @@ class QTimer;
 
 namespace px::modrim {
 
-// Notifier backed by ToastOverlay.qml. Timers live here, not in QML, so hover
-// pausing and the visible cap are the same for every toast; the overlay only
-// renders `toasts` and reports dismissal, actions and hover back.
-class QmlToastNotifier : public QObject, public Notifier {
+// The toast stack model behind ToastOverlay.qml. Timers live here, not in QML,
+// so hover pausing and the visible cap are the same for every toast. Rows are
+// inserted and removed one at a time, newest first, so pushing or dismissing a
+// toast never resets the model and surviving delegates are not recreated.
+class QmlToastNotifier : public QAbstractListModel, public Notifier {
   Q_OBJECT
-  // Oldest first, so the newest card sits at the bottom of the QML stack. Each
-  // entry: id, message, level, actionLabel.
-  Q_PROPERTY(QVariantList toasts READ toasts NOTIFY toastsChanged)
-
  public:
+  enum Role {
+    kToastIdRole = Qt::UserRole + 1,
+    kMessageRole,
+    kLevelRole,
+    kActionLabelRole,
+  };
+  Q_ENUM(Role)
+
   // Older auto-dismissing toasts beyond this many are dropped.
   static constexpr int kMaxVisible = 4;
 
   explicit QmlToastNotifier(QObject* parent = nullptr);
   ~QmlToastNotifier() override;
 
-  QVariantList toasts() const;
+  int rowCount(const QModelIndex& parent = {}) const override;
+  QVariant data(const QModelIndex& index,
+                int role = Qt::DisplayRole) const override;
+  QHash<int, QByteArray> roleNames() const override;
 
   Q_INVOKABLE void dismiss(int id);
   Q_INVOKABLE void triggerAction(int id);
@@ -41,9 +48,6 @@ class QmlToastNotifier : public QObject, public Notifier {
   void success(const QString& message, int durationMs = 3000) override;
   void warning(const QString& message, int durationMs = 4000) override;
   void error(const QString& message, int durationMs = 5000) override;
-
- Q_SIGNALS:
-  void toastsChanged();
 
  private:
   struct ToastEntry {
@@ -60,10 +64,12 @@ class QmlToastNotifier : public QObject, public Notifier {
   void push(QString message, const QString& level, int durationMs,
             QString actionLabel, std::function<void()> action);
   bool drop(int id);
+  void reindex();
   void startTimer(ToastEntry& entry);
   void pauseTimer(ToastEntry& entry);
   void pruneOverflow();
 
+  // Newest first: row 0 is the bottom card of the visible stack.
   std::vector<ToastEntry> m_toasts;
   QHash<int, int> m_indexById;
   int m_nextId = 1;
