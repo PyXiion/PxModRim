@@ -7,6 +7,7 @@
 #include <QUrl>
 
 #include "ui/components/icons.hpp"
+#include "ui/components/mod_preview_provider.hpp"
 #include "ui/theme/palette.hpp"
 
 namespace px::modrim {
@@ -66,6 +67,8 @@ QQmlEngine* createQmlEngine(QObject* parent) {
   // The engine takes ownership of image providers (it holds them in a shared
   // pointer), so the provider is created without a parent.
   engine->addImageProvider(QStringLiteral("icons"), new SvgIconProvider());
+  engine->addImageProvider(QStringLiteral("modpreviews"),
+                           new ModPreviewImageProvider());
   return engine;
 }
 

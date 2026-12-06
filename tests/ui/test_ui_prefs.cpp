@@ -134,3 +134,66 @@ TEST_CASE("A saved interface scale loads without discarding other prefs") {
     CHECK(prefs->ui_scale == expected);
   }
 }
+
+TEST_CASE("Workspace preferences round-trip and default independently") {
+  const UiPrefs defaults{};
+  CHECK(defaults.sidebar_width == 240);
+  CHECK(defaults.info_width == 360);
+  CHECK(defaults.mods_view_mode == "tree");
+  CHECK_FALSE(defaults.info_collapsed);
+  CHECK_FALSE(defaults.skip_sort_preview);
+  CHECK(defaults.active_profile_id.empty());
+
+  QTemporaryDir directory;
+  REQUIRE(directory.isValid());
+  const ConfigService config(directory.path());
+  UiPrefs prefs;
+  prefs.sidebar_width = 312;
+  prefs.info_width = 401;
+  prefs.mods_view_mode = "split";
+  prefs.info_collapsed = true;
+  prefs.skip_sort_preview = true;
+  prefs.active_profile_id = "p-42";
+  prefs.rail_collapsed = true;
+  REQUIRE(saveUiPrefs(prefs, config));
+
+  const auto loaded = loadUiPrefs(config);
+  REQUIRE(loaded);
+  CHECK(*loaded == prefs);
+}
+
+TEST_CASE("Workspace preferences clamp widths and reject unknown modes") {
+  QTemporaryDir directory;
+  REQUIRE(directory.isValid());
+  const ConfigService config(directory.path());
+  const std::string text =
+      R"({"sidebar_width": -40, "info_width": 9000, )"
+      R"("mods_view_mode": "bogus", "info_collapsed": true, )"
+      R"("schema_version": 1})";
+  QFile file(QDir(directory.path()).filePath("ui_prefs.json"));
+  REQUIRE(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+  file.write(text.data(), static_cast<qint64>(text.size()));
+  file.close();
+
+  const auto prefs = loadUiPrefs(config);
+  REQUIRE(prefs);
+  CHECK(prefs->sidebar_width == 160);
+  CHECK(prefs->info_width == 4000);
+  CHECK(prefs->mods_view_mode == "tree");
+  CHECK(prefs->info_collapsed);
+
+  for (const char* mode : {"tree", "order", "split"}) {
+    CAPTURE(mode);
+    const std::string known = R"({"mods_view_mode": ")" + std::string(mode) +
+                              R"(", "schema_version": 1})";
+    REQUIRE(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    file.write(known.data(), static_cast<qint64>(known.size()));
+    file.close();
+    const auto loaded = loadUiPrefs(config);
+    REQUIRE(loaded);
+    CHECK(loaded->mods_view_mode == mode);
+    // Keys absent from older files keep their defaults.
+    CHECK(loaded->sidebar_width == 240);
+    CHECK(loaded->info_width == 360);
+  }
+}

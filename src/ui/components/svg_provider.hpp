@@ -22,7 +22,8 @@ class SvgIconProvider : public QQuickImageProvider {
 };
 
 // The one way to build a QML engine: every QML surface shares it, and it always
-// carries the `icons` provider, so image://icons/… URLs resolve.
+// carries the `icons` and `modpreviews` providers, so image://icons/… and
+// image://modpreviews/… URLs resolve.
 QQmlEngine* createQmlEngine(QObject* parent);
 
 }  // namespace px::modrim

@@ -101,6 +101,12 @@ struct UiPrefs {
   std::string skipped_update_tag;
   bool rail_collapsed = false;
   int ui_scale = 100;
+  int sidebar_width = 240;
+  int info_width = 360;
+  std::string mods_view_mode = "tree";
+  bool info_collapsed = false;
+  bool skip_sort_preview = false;
+  std::string active_profile_id;
 
   bool operator==(const UiPrefs&) const = default;
 };
