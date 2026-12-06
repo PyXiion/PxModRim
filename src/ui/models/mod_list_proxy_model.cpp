@@ -29,14 +29,25 @@ void ModListProxyModel::rebuildSourceMapping() {
   for (int row = 0; row < m_source->rowCount(); ++row)
     m_sourceRows.insert(m_source->getItem(row)->uuid, row);
 }
-bool ModListProxyModel::acceptItem(const ModItem& item) const {
-  if (m_sidebarUuids && !m_sidebarUuids->contains(item.uuid)) return false;
-  if (m_searchText.isEmpty() ||
-      item.mod->name.trimmed().toCaseFolded().contains(m_searchText))
+bool ModListProxyModel::matchesSearch(const ModItem& item) const {
+  if (item.mod->name.trimmed().toCaseFolded().contains(m_searchText))
     return true;
   const auto* about = dynamic_cast<const AboutXmlMod*>(item.mod.get());
-  return about &&
-         about->packageId.str().trimmed().toCaseFolded().contains(m_searchText);
+  if (!about) return false;
+  if (about->packageId.str().trimmed().toCaseFolded().contains(m_searchText))
+    return true;
+  for (const auto& author : about->authors)
+    if (author.trimmed().toCaseFolded().contains(m_searchText)) return true;
+  if (!m_tagLookup) return false;
+  const auto tags = m_tagLookup(item.uuid);
+  return std::ranges::any_of(tags, [this](const QString& tag) {
+    return tag.trimmed().toCaseFolded().contains(m_searchText);
+  });
+}
+bool ModListProxyModel::acceptItem(const ModItem& item) const {
+  if (m_activeOnly && !item.checked) return false;
+  if (m_sidebarUuids && !m_sidebarUuids->contains(item.uuid)) return false;
+  return m_searchText.isEmpty() || matchesSearch(item);
 }
 void ModListProxyModel::rebuild() {
   rebuildSourceMapping();
@@ -132,6 +143,20 @@ void ModListProxyModel::setSidebarFilter(std::optional<QSet<QString>> uuids) {
   layoutRebuild();
   if (wasFiltered != isFiltered()) emit isFilteredChanged();
 }
+void ModListProxyModel::setTagLookup(TagLookup lookup) {
+  m_tagLookup = std::move(lookup);
+  refreshTagFilter();
+}
+void ModListProxyModel::refreshTagFilter() {
+  if (m_searchText.isEmpty() && !m_sidebarUuids && !m_activeOnly) return;
+  layoutRebuild();
+}
+void ModListProxyModel::setActiveOnly(bool activeOnly) {
+  if (m_activeOnly == activeOnly) return;
+  m_activeOnly = activeOnly;
+  layoutRebuild();
+  emit activeOnlyChanged();
+}
 bool ModListProxyModel::moveRow(int source, int target, bool clampToActive) {
   if (source < 0 || source >= m_visibleUuids.size()) return false;
   const auto uuid = m_visibleUuids[source];
@@ -167,8 +192,14 @@ void ModListProxyModel::sourceDataChanged(const QModelIndex& top,
                                           const QList<int>& roles) {
   if (m_inProxyMove) return;
   if (roles.isEmpty() || roles.contains(ModListModel::kCheckStateRole) ||
-      roles.contains(ModListModel::kIsActiveRole))
+      roles.contains(ModListModel::kIsActiveRole)) {
+    if (m_activeOnly) {
+      // Membership itself changed, so visible rows come and go.
+      layoutRebuild();
+      return;
+    }
     updateVisibleCounts();
+  }
   int first = rowCount(), last = -1;
   for (int row = top.row(); row <= bottom.row(); ++row) {
     const auto* item = m_source->getItem(row);
