@@ -10,6 +10,7 @@ PxDialog {
 
     objectName: "settingsDialog"
     property var controller: null
+    property int openGeneration: 0
 
     width: Math.min(760, parent ? parent.width - 48 : 760)
     height: Math.min(640, parent ? parent.height - 48 : 640)
@@ -23,11 +24,21 @@ PxDialog {
     closePolicy: Popup.CloseOnEscape
 
     onOpened: {
+        ++openGeneration
         if (root.controller)
             root.controller.reload()
         settingsLoader.setSource(Qt.resolvedUrl("Settings.qml"))
     }
-    onClosed: settingsLoader.setSource("")
+    onClosed: {
+        // The Save/Cancel button that closed the dialog is still on the JS
+        // stack; destroying Settings.qml synchronously would delete the
+        // handler's own object.
+        const generation = root.openGeneration
+        Qt.callLater(function() {
+            if (generation === root.openGeneration)
+                settingsLoader.setSource("")
+        })
+    }
 
     contentItem: Item {
         clip: true

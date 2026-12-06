@@ -515,13 +515,15 @@ QCoro::Task<void> AppController::updateModsTask() {
     m_toasts->info(QStringLiteral("No downloaded mods to update"));
     co_return;
   }
-  const auto outcome = co_await askConfirm(confirmPrompt(
-      QStringLiteral("Update Mods"),
-      QStringLiteral("Update %1 downloaded mod(s)?").arg(ids.size()),
-      QStringLiteral("Only mods managed by a download source are updated."),
-      QStringLiteral("Update"), QStringLiteral("Cancel"),
-      QStringLiteral("primary")));
-  if (!guard || outcome.result != 1) co_return;
+  if (ids.size() >= kUpdateConfirmThreshold) {
+    const auto outcome = co_await askConfirm(confirmPrompt(
+        QStringLiteral("Update Mods"),
+        QStringLiteral("Update %1 downloaded mod(s)?").arg(ids.size()),
+        QStringLiteral("Only mods managed by a download source are updated."),
+        QStringLiteral("Update"), QStringLiteral("Cancel"),
+        QStringLiteral("primary")));
+    if (!guard || outcome.result != 1) co_return;
+  }
   m_toasts->info(QStringLiteral("Updating %1 mods…").arg(ids.size()));
   const auto result = co_await downloads.downloadMods(ids);
   if (!guard) co_return;
