@@ -84,9 +84,10 @@ QHash<CaseInsensitiveStr, InstalledModRef> indexInstalled(
 }
 
 QString displayName(const QHash<CaseInsensitiveStr, InstalledModRef>& index,
-                    const CaseInsensitiveStr& packageId) {
+                    const CaseInsensitiveStr& packageId,
+                    const QString& fallbackName) {
   const auto found = index.find(packageId);
-  return found == index.end() ? packageId.str() : found->name;
+  return found == index.end() ? fallbackName : found->name;
 }
 
 Result<ModProfile> readProfileFile(const QString& path) {
@@ -328,7 +329,7 @@ Result<ProfileDiff> ProfileService::diffAgainstCurrent(
     }
     seen.insert(key);
     diff.addedIds.append(text);
-    diff.addedNames.append(displayName(installed, key));
+    diff.addedNames.append(displayName(installed, key, text));
   }
 
   seen.clear();
@@ -339,7 +340,7 @@ Result<ProfileDiff> ProfileService::diffAgainstCurrent(
     }
     seen.insert(key);
     diff.removedIds.append(key.str());
-    diff.removedNames.append(displayName(installed, key));
+    diff.removedNames.append(displayName(installed, key, key.str()));
   }
 
   seen.clear();
