@@ -7,10 +7,24 @@ Rectangle {
     id: root
     color: Theme.elevate0
 
-    readonly property var detail: workshopPanel.detail
+    property var viewController: null
+    readonly property var panelObj: viewController
+        ? viewController
+        : (typeof workshopPanel !== "undefined" ? workshopPanel : null)
+    readonly property var modsObj: viewController
+        ? viewController.catalogMods
+        : (typeof catalogMods !== "undefined" ? catalogMods : null)
+    readonly property var collectionsObj: viewController
+        ? viewController.catalogCollections
+        : (typeof catalogCollections !== "undefined" ? catalogCollections : null)
+    readonly property var membersObj: viewController
+        ? viewController.catalogMembers
+        : (typeof catalogMembers !== "undefined" ? catalogMembers : null)
+
+    readonly property var detail: root.panelObj ? root.panelObj.detail : ({})
 
     function applyFilters() {
-        workshopPanel.filter(search.text.trim(), version.currentIndex === 0 ? "" : version.currentText,
+        root.panelObj.filter(search.text.trim(), version.currentIndex === 0 ? "" : version.currentText,
             source.currentValue, sort.currentValue, tag.selectedTag)
     }
 
@@ -47,6 +61,7 @@ Rectangle {
         minCellWidth: 230
         cellHeight: 312
         delegate: CatalogCard {
+            viewController: root.panelObj
             width: GridView.view.cellWidth - 12
             height: GridView.view.cellHeight - 12
         }
@@ -55,30 +70,31 @@ Rectangle {
         minCellWidth: 400
         cellHeight: 162
         delegate: CollectionBanner {
+            viewController: root.panelObj
             width: GridView.view.cellWidth - 12
             height: GridView.view.cellHeight - 12
         }
     }
     component ListingHeader: Item {
         height: pageHeading.implicitHeight + 16
-        Heading { id: pageHeading; width: parent.width; text: workshopPanel.tab }
+        Heading { id: pageHeading; width: parent.width; text: root.panelObj.tab }
     }
     component ListingFooter: ColumnLayout {
         required property var listing
         height: implicitHeight
         spacing: 12
         Copy {
-            visible: !workshopPanel.busy && !workshopPanel.error && listing.count === 0
-            text: workshopPanel.tab === "Installed" ? "No installed Workshop mods were found."
-                : workshopPanel.tab === "Favourites" ? (workshopPanel.searchQuery ? "No favourite matches this search." : "No favourites yet. Star a collection to keep it here.")
+            visible: !root.panelObj.busy && !root.panelObj.error && listing.count === 0
+            text: root.panelObj.tab === "Installed" ? "No installed Workshop mods were found."
+                : root.panelObj.tab === "Favourites" ? (root.panelObj.searchQuery ? "No favourite matches this search." : "No favourites yet. Star a collection to keep it here.")
                 : "No matching items. Try another search or filter."
         }
         PxButton {
             Layout.alignment: Qt.AlignHCenter
             text: "Load more"
             visible: listing.hasMore
-            enabled: !workshopPanel.busy
-            onClicked: workshopPanel.loadMore()
+            enabled: !root.panelObj.busy
+            onClicked: root.panelObj.loadMore()
         }
         Item { implicitHeight: 12 }
     }
@@ -110,16 +126,16 @@ Rectangle {
                 placeholderText: "Search mods or collections…"
                 Accessible.name: "Search Workshop"
                 maximumLength: 200
-                enabled: workshopPanel.configured
+                enabled: root.panelObj.configured
                 onAccepted: root.applyFilters()
             }
-            PxButton { text: "Search"; variant: "primary"; enabled: workshopPanel.configured; onClicked: root.applyFilters() }
+            PxButton { text: "Search"; variant: "primary"; enabled: root.panelObj.configured; onClicked: root.applyFilters() }
             PxProgressBar {
                 Layout.preferredWidth: 48
                 Layout.alignment: Qt.AlignVCenter
                 thickness: 3
                 indeterminate: true
-                opacity: workshopPanel.busy || workshopPanel.planning ? 1 : 0
+                opacity: root.panelObj.busy || root.panelObj.planning ? 1 : 0
                 Accessible.name: "Loading"
             }
         }
@@ -134,10 +150,10 @@ Rectangle {
                     Item {
                         id: tabItem
                         required property string modelData
-                        readonly property bool current: workshopPanel.tab === modelData
+                        readonly property bool current: root.panelObj.tab === modelData
                         activeFocusOnTab: true
-                        Keys.onReturnPressed: workshopPanel.selectTab(modelData)
-                        Keys.onSpacePressed: workshopPanel.selectTab(modelData)
+                        Keys.onReturnPressed: root.panelObj.selectTab(modelData)
+                        Keys.onSpacePressed: root.panelObj.selectTab(modelData)
                         Rectangle {
                             anchors.fill: parent
                             visible: tabItem.activeFocus
@@ -164,38 +180,38 @@ Rectangle {
                             color: tabItem.current ? Theme.primary : "transparent"
                         }
                         HoverHandler { id: tabHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: workshopPanel.selectTab(tabItem.modelData) }
+                        TapHandler { onTapped: root.panelObj.selectTab(tabItem.modelData) }
                         Accessible.role: Accessible.PageTab
                         Accessible.name: modelData
                         Accessible.selected: current
-                        Accessible.onPressAction: workshopPanel.selectTab(modelData)
+                        Accessible.onPressAction: root.panelObj.selectTab(modelData)
                     }
                 }
                 Item { Layout.fillWidth: true }
                 PxButton {
-                    visible: workshopPanel.tab === "Installed"
-                    text: "Update all (" + workshopPanel.updateCount + ")"
+                    visible: root.panelObj.tab === "Installed"
+                    text: "Update all (" + root.panelObj.updateCount + ")"
                     variant: "warning"
-                    enabled: workshopPanel.updateCount > 0 && !workshopPanel.planning
-                    onClicked: workshopPanel.updateAll()
+                    enabled: root.panelObj.updateCount > 0 && !root.panelObj.planning
+                    onClicked: root.panelObj.updateAll()
                 }
             }
             Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border }
         }
         RowLayout {
             Layout.fillWidth: true
-            visible: workshopPanel.configured && !workshopPanel.hasDetail && (workshopPanel.tab === "Mods" || workshopPanel.tab === "Collections")
+            visible: root.panelObj.configured && !root.panelObj.hasDetail && (root.panelObj.tab === "Mods" || root.panelObj.tab === "Collections")
             Copy { Layout.fillWidth: false; text: "Game version" }
             PxComboBox {
                 id: version
-                model: workshopPanel.versionOptions
+                model: root.panelObj.versionOptions
                 Accessible.name: "Game version filter"
-                Component.onCompleted: currentIndex = Math.max(0, model.indexOf(workshopPanel.gameVersion))
+                Component.onCompleted: currentIndex = Math.max(0, model.indexOf(root.panelObj.gameVersion))
                 onActivated: root.applyFilters()
             }
             PxComboBox {
                 id: source
-                visible: workshopPanel.tab === "Collections"
+                visible: root.panelObj.tab === "Collections"
                 textRole: "text"
                 valueRole: "value"
                 model: [ {text: "All sources", value: "all"}, {text: "Steam collections", value: "steam"}, {text: "PxModRim picks", value: "picked"} ]
@@ -206,7 +222,7 @@ Rectangle {
                 id: tag
                 Layout.fillWidth: true
                 Layout.maximumWidth: 230
-                options: workshopPanel.tagOptions
+                options: root.panelObj.tagOptions
                 onSelectedTagChanged: root.applyFilters()
             }
             Item { Layout.fillWidth: true }
@@ -222,39 +238,39 @@ Rectangle {
         Rectangle {
             Layout.fillWidth: true
             implicitHeight: errorRow.implicitHeight + 24
-            visible: workshopPanel.error.length > 0
+            visible: root.panelObj.error.length > 0
             color: Theme.elevate2
             radius: Theme.radiusMd
             RowLayout {
                 id: errorRow
                 anchors.fill: parent
                 anchors.margins: 12
-                Copy { text: workshopPanel.error; color: Theme.danger }
-                PxButton { text: "Retry"; enabled: !workshopPanel.busy; onClicked: workshopPanel.retry() }
+                Copy { text: root.panelObj.error; color: Theme.danger }
+                PxButton { text: "Retry"; enabled: !root.panelObj.busy; onClicked: root.panelObj.retry() }
             }
         }
         Rectangle {
             Layout.fillWidth: true
             implicitHeight: noticeColumn.implicitHeight + 24
-            visible: workshopPanel.notice.length > 0
+            visible: root.panelObj.notice.length > 0
             color: Theme.elevate2
             radius: Theme.radiusMd
             ColumnLayout {
                 id: noticeColumn
                 anchors.fill: parent
                 anchors.margins: 12
-                Copy { text: workshopPanel.notice; color: workshopPanel.pendingPlan ? Theme.warning : Theme.textMuted }
+                Copy { text: root.panelObj.notice; color: root.panelObj.pendingPlan ? Theme.warning : Theme.textMuted }
                 RowLayout {
-                    visible: workshopPanel.pendingPlan
-                    PxButton { text: "Download available mods"; enabled: workshopPanel.canDownloadAvailable; onClicked: workshopPanel.downloadAvailable() }
-                    PxButton { text: "Cancel"; variant: "ghost"; onClicked: workshopPanel.dismissPlan() }
+                    visible: root.panelObj.pendingPlan
+                    PxButton { text: "Download available mods"; enabled: root.panelObj.canDownloadAvailable; onClicked: root.panelObj.downloadAvailable() }
+                    PxButton { text: "Cancel"; variant: "ghost"; onClicked: root.panelObj.dismissPlan() }
                 }
             }
         }
         ScrollView {
             id: contentScroll
             objectName: "discoverScroll"
-            visible: !workshopPanel.hasDetail && (!workshopPanel.configured || workshopPanel.tab === "Discover")
+            visible: !root.panelObj.hasDetail && (!root.panelObj.configured || root.panelObj.tab === "Discover")
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
@@ -264,64 +280,67 @@ Rectangle {
                 spacing: 16
                 ColumnLayout {
                     Layout.fillWidth: true
-                    visible: !workshopPanel.configured
+                    visible: !root.panelObj.configured
                     Heading { text: "Workshop catalog is disabled" }
                     Copy { text: "Set a Workshop catalog URL in Settings to browse and download mods." }
-                    PxButton { text: "Open Settings"; onClicked: workshopPanel.openSettings() }
+                    PxButton { text: "Open Settings"; onClicked: root.panelObj.openSettings() }
                 }
                 ColumnLayout {
                     Layout.fillWidth: true
-                    visible: workshopPanel.configured
+                    visible: root.panelObj.configured
                     Heading { text: "Discover your next colony" }
                     Copy { text: "Explore Steam mods and collections alongside PxModRim picks. Downloads include required dependencies, without activating mods." }
                     RowLayout {
                         Heading { text: "Collections" }
-                        PxButton { text: "Browse all"; variant: "ghost"; onClicked: workshopPanel.selectTab("Collections") }
+                        PxButton { text: "Browse all"; variant: "ghost"; onClicked: root.panelObj.selectTab("Collections") }
                     }
-                    CollectionGrid { model: visible ? catalogCollections : null }
+                    CollectionGrid { model: visible ? collectionsObj : null }
                     RowLayout {
                         Heading { text: "Popular mods" }
-                        PxButton { text: "Browse all"; variant: "ghost"; onClicked: workshopPanel.selectTab("Mods") }
+                        PxButton { text: "Browse all"; variant: "ghost"; onClicked: root.panelObj.selectTab("Mods") }
                     }
-                    CatalogGrid { model: visible ? catalogMods : null }
+                    CatalogGrid { model: visible ? modsObj : null }
                 }
             }
         }
         ListingGrid {
             objectName: "listingScroll"
-            readonly property bool listingTab: workshopPanel.configured && workshopPanel.tab === "Mods"
-            visible: !workshopPanel.hasDetail && listingTab
+            readonly property bool listingTab: root.panelObj.configured && root.panelObj.tab === "Mods"
+            visible: !root.panelObj.hasDetail && listingTab
             minCellWidth: 230
             cellHeight: 312
-            model: listingTab ? catalogMods : null
-            listing: catalogMods
+            model: listingTab ? modsObj : null
+            listing: modsObj
             delegate: CatalogCard {
+                viewController: root.panelObj
                 width: GridView.view.cellWidth - 12
                 height: GridView.view.cellHeight - 12
             }
         }
         ListingGrid {
             objectName: "collectionsScroll"
-            readonly property bool listingTab: workshopPanel.configured && (workshopPanel.tab === "Collections" || workshopPanel.tab === "Favourites")
-            visible: !workshopPanel.hasDetail && listingTab
+            readonly property bool listingTab: root.panelObj.configured && (root.panelObj.tab === "Collections" || root.panelObj.tab === "Favourites")
+            visible: !root.panelObj.hasDetail && listingTab
             minCellWidth: 400
             cellHeight: 162
-            model: listingTab ? catalogCollections : null
-            listing: catalogCollections
+            model: listingTab ? collectionsObj : null
+            listing: collectionsObj
             delegate: CollectionBanner {
+                viewController: root.panelObj
                 width: GridView.view.cellWidth - 12
                 height: GridView.view.cellHeight - 12
             }
         }
         ListingGrid {
             objectName: "installedScroll"
-            readonly property bool active: workshopPanel.configured && workshopPanel.tab === "Installed"
-            visible: !workshopPanel.hasDetail && active
+            readonly property bool active: root.panelObj.configured && root.panelObj.tab === "Installed"
+            visible: !root.panelObj.hasDetail && active
             minCellWidth: 340
             cellHeight: 62
-            model: active ? catalogMods : null
-            listing: catalogMods
+            model: active ? modsObj : null
+            listing: modsObj
             delegate: ModRow {
+                viewController: root.panelObj
                 width: GridView.view.cellWidth - 8
                 height: GridView.view.cellHeight - 8
             }
@@ -329,7 +348,7 @@ Rectangle {
         ScrollView {
             id: detailScroll
             objectName: "detailScroll"
-            visible: workshopPanel.hasDetail
+            visible: root.panelObj.hasDetail
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
@@ -345,13 +364,13 @@ Rectangle {
                     Layout.fillWidth: true
                     Layout.maximumWidth: 1200
                     Layout.alignment: Qt.AlignHCenter
-                    visible: workshopPanel.configured && workshopPanel.hasDetail
+                    visible: root.panelObj.configured && root.panelObj.hasDetail
                     spacing: 16
                     PxButton {
-                        text: workshopPanel.backLabel
+                        text: root.panelObj.backLabel
                         iconName: "chevron-left"
                         Accessible.description: "Return to the previous page, keeping the listing's scroll position and filters"
-                        onClicked: workshopPanel.back()
+                        onClicked: root.panelObj.back()
                     }
                     RowLayout {
                         Layout.fillWidth: true
@@ -428,23 +447,23 @@ Rectangle {
                                     visible: root.detail.state !== "missing"
                                     text: (root.detail.active ? "Deactivate" : "Activate") + (pack ? " all" : "")
                                     variant: root.detail.active ? "danger" : "success"
-                                    onClicked: pack ? workshopPanel.toggleCollection() : workshopPanel.toggleActivation(root.detail.itemId)
+                                    onClicked: pack ? root.panelObj.toggleCollection() : root.panelObj.toggleActivation(root.detail.itemId)
                                 }
                                 PxButton {
                                     visible: root.detail.kind === "collection" && root.detail.state === "installed"
                                     text: "Activate only this pack"
                                     variant: "warning"
                                     tooltip: "Activate this collection and its dependencies, deactivate every other Workshop mod"
-                                    onClicked: workshopPanel.activateOnlyCollection()
+                                    onClicked: root.panelObj.activateOnlyCollection()
                                 }
                                 PxButton {
                                     visible: root.detail.state !== "installed"
                                     text: root.detail.actionLabel || "Download"
                                     variant: root.detail.state === "outdated" ? "warning" : "primary"
                                     enabled: root.detail.state !== "installed" && !root.detail.queued
-                                    onClicked: workshopPanel.downloadItem(root.detail.itemId, root.detail.kind)
+                                    onClicked: root.panelObj.downloadItem(root.detail.itemId, root.detail.kind)
                                 }
-                                PxButton { visible: !!root.detail.workshopUrl; text: "View on Steam"; variant: "ghost"; onClicked: workshopPanel.openLink(root.detail.workshopUrl) }
+                                PxButton { visible: !!root.detail.workshopUrl; text: "View on Steam"; variant: "ghost"; onClicked: root.panelObj.openLink(root.detail.workshopUrl) }
                                 PxButton {
                                     objectName: "detailFavourite"
                                     visible: root.detail.kind === "collection"
@@ -452,7 +471,7 @@ Rectangle {
                                     variant: "ghost"
                                     iconName: root.detail.favourite ? "star-filled" : "star"
                                     iconColor: root.detail.favourite ? Theme.warning : "transparent"
-                                    onClicked: workshopPanel.toggleFavourite(root.detail.itemId)
+                                    onClicked: root.panelObj.toggleFavourite(root.detail.itemId)
                                 }
                             }
                             Copy { Layout.fillWidth: true; text: "Local mods · downloading does not enable or subscribe." }
@@ -501,7 +520,7 @@ Rectangle {
                                 Heading { text: "Description" }
                                 PxButton {
                                     objectName: "jumpToMembers"
-                                    visible: descColumn.tall && catalogMembers.count > 0
+                                    visible: descColumn.tall && membersObj.count > 0
                                     text: detailBody.pack ? "Jump to mods" : "Jump to required mods"
                                     variant: "ghost"
                                     font.pixelSize: Theme.fontSizeSm
@@ -512,7 +531,7 @@ Rectangle {
                                 id: descriptionText
                                 Layout.fillWidth: true
                                 description: root.detail.description || ""
-                                onLinkActivated: link => workshopPanel.openLink(link)
+                                onLinkActivated: link => root.panelObj.openLink(link)
                             }
                         }
                         ColumnLayout {
@@ -527,7 +546,7 @@ Rectangle {
                                 id: membersHeading
                                 objectName: "membersHeading"
                                 Layout.fillWidth: true
-                                Heading { text: (detailBody.pack ? "Collection members · " : "Required mods · ") + catalogMembers.count }
+                                Heading { text: (detailBody.pack ? "Collection members · " : "Required mods · ") + membersObj.count }
                                 PxButton {
                                     objectName: "detailBackToTop"
                                     visible: detailScroll.contentItem.contentY > 0
@@ -537,7 +556,7 @@ Rectangle {
                                     onClicked: detailScroll.contentItem.contentY = 0
                                 }
                             }
-                            Copy { visible: catalogMembers.count === 0; text: "None listed." }
+                            Copy { visible: membersObj.count === 0; text: "None listed." }
                             GridLayout {
                                 objectName: "membersGrid"
                                 Layout.fillWidth: true
@@ -545,8 +564,9 @@ Rectangle {
                                 columnSpacing: 8
                                 rowSpacing: 8
                                 Repeater {
-                                    model: catalogMembers
+                                    model: membersObj
                                     ModRow {
+                                        viewController: root.panelObj
                                         Layout.fillWidth: true
                                         Layout.preferredWidth: 1
                                         Layout.preferredHeight: 54
@@ -559,5 +579,5 @@ Rectangle {
             }
         }
     }
-    Component.onCompleted: workshopPanel.refresh()
+    Component.onCompleted: if (root.panelObj) root.panelObj.refresh()
 }

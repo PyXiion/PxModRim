@@ -9,6 +9,17 @@ Rectangle {
     id: root
     color: Theme.elevate0
 
+    property var viewController: null
+    readonly property var ctrl: viewController
+        ? viewController
+        : (typeof steamWorkshopPanel !== "undefined" ? steamWorkshopPanel : null)
+    readonly property var bridgeObj: viewController
+        ? viewController.webBridge
+        : (typeof _bridge !== "undefined" ? _bridge : null)
+    readonly property string injectCode: viewController
+        ? viewController.injectionScript
+        : (typeof _injectCode !== "undefined" ? _injectCode : "")
+
     property bool _firstLoad: true
     property string _placeholderText: "Initializing Steam Workshop browser\u2026"
     property bool _showError: false
@@ -35,6 +46,8 @@ Rectangle {
         implicitHeight: 28
     }
 
+    Component.onCompleted: if (root.ctrl) root.ctrl.preload()
+
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
@@ -53,7 +66,7 @@ Rectangle {
                 NavButton {
                     iconName: "home"
                     tooltip: "Home"
-                    onClicked: steamWorkshopPanel.navigateHome()
+                    onClicked: if (root.ctrl) root.ctrl.navigateHome()
                 }
 
                 NavButton {
@@ -92,7 +105,7 @@ Rectangle {
                     implicitHeight: 24
                     font.pixelSize: Theme.fontSizeSm
                     text: webView.url.toString()
-                    onAccepted: steamWorkshopPanel.navigateToUrl(text)
+                    onAccepted: if (root.ctrl) root.ctrl.navigateToUrl(text)
                 }
 
                 PxProgressBar {
@@ -111,8 +124,8 @@ Rectangle {
                 id: channel
 
                 Component.onCompleted: {
-                    if (_bridge) {
-                        channel.registerObject("bridge", _bridge)
+                    if (root.bridgeObj) {
+                        channel.registerObject("bridge", root.bridgeObj)
                     }
                 }
             }
@@ -120,11 +133,12 @@ Rectangle {
             WebEngineView {
                 id: webView
                 objectName: "workshopWeb"
-                webChannel: steamWorkshopPanel.isSteamOrigin(url) ? channel : null
+                webChannel: root.ctrl && root.ctrl.isSteamOrigin(url) ? channel
+                                                                       : null
                 anchors.fill: parent
 
                 onNavigationRequested: function(request) {
-                    if (!request.isMainFrame || steamWorkshopPanel.isSteamOrigin(request.url))
+                    if (!request.isMainFrame || (root.ctrl && root.ctrl.isSteamOrigin(request.url)))
                         return
                     request.action = WebEngineView.IgnoreRequest
                     if (request.url.toString() !== "about:blank")
@@ -154,16 +168,17 @@ Rectangle {
                 }
 
                 Component.onCompleted: {
-                    if (_injectCode.length > 0) {
+                    if (root.injectCode.length > 0) {
                         var inj = WebEngine.script()
                         inj.name = "inject"
-                        inj.sourceCode = _injectCode
+                        inj.sourceCode = root.injectCode
                         inj.injectionPoint = WebEngineScript.DocumentCreation
                         inj.worldId = WebEngineScript.MainWorld
                         inj.runsOnSubFrames = false
                         webView.userScripts.insert(inj)
                     }
 
+                    if (root.ctrl) root.ctrl.attachWebView(webView)
                     webView.profile.clearHttpCache()
                 }
 
@@ -192,6 +207,16 @@ Rectangle {
                 onLoadProgressChanged: {
                     if (root._firstLoad && webView.loadProgress < 100) {
                         root._placeholderText = "Initializing Steam Workshop browser\u2026 " + webView.loadProgress + "%"
+                    }
+                }
+
+                Connections {
+                    target: root.ctrl
+                    function onJsRequested(code) {
+                        webView.runJavaScript(code, WebEngineScript.MainWorld)
+                    }
+                    function onUrlRequested(url) {
+                        webView.url = url
                     }
                 }
             }

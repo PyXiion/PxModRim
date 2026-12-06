@@ -4,6 +4,10 @@ import PxModRim
 
 Rectangle {
     id: row
+    property var viewController: null
+    readonly property var panelObj: viewController
+        ? viewController
+        : (typeof workshopPanel !== "undefined" ? workshopPanel : null)
     required property string itemId
     required property string kind
     required property string title
@@ -20,10 +24,10 @@ Rectangle {
     radius: Theme.radiusMd
     border.color: row.active ? Theme.success : Theme.border
     HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
-    TapHandler { onTapped: workshopPanel.openItem(row.itemId, row.kind) }
+    TapHandler { onTapped: panelObj.openItem(row.itemId, row.kind) }
     Accessible.role: Accessible.Button
     Accessible.name: row.title
-    Accessible.onPressAction: workshopPanel.openItem(row.itemId, row.kind)
+    Accessible.onPressAction: panelObj.openItem(row.itemId, row.kind)
 
     RowLayout {
         anchors.fill: parent
@@ -44,7 +48,7 @@ Rectangle {
                 Accessible.name: "Active"
                 Accessible.description: "Enable or disable " + row.title
                 onToggled: {
-                    workshopPanel.toggleActivation(row.itemId)
+                    panelObj.toggleActivation(row.itemId)
                     checked = Qt.binding(() => row.active)
                 }
             }
@@ -82,7 +86,7 @@ Rectangle {
             text: row.actionLabel
             variant: row.state === "outdated" ? "warning" : "primary"
             enabled: !row.queued
-            onClicked: workshopPanel.downloadItem(row.itemId, row.kind)
+            onClicked: panelObj.downloadItem(row.itemId, row.kind)
         }
     }
 }

@@ -17,6 +17,8 @@
 #include "core/mod_service.hpp"
 #include "ui/components/mod_activation.hpp"
 #include "ui/navigation.hpp"
+#include "ui/plugins/steam_workshop/bridge_obj.hpp"
+#include "ui/plugins/steam_workshop/controller.hpp"
 #include "ui/plugins/steam_workshop/view.hpp"
 
 namespace px::modrim {
@@ -32,6 +34,7 @@ void SteamWorkshopUiPlugin::setup(AppContext& ctx) {
   m_service = static_cast<SteamDownloader*>(
       m_core->plugins().get(QStringLiteral("steam_downloader")));
   ctx.addRailView<SteamWorkshopViewPanel>();
+  ctx.addQmlView<SteamWorkshopController>();
   m_modsId = m_core->modService().modsChanged.connect(
       [this](const std::monostate&) { refreshBadges(); });
   m_activeId = m_core->activeStateChanged().connect(

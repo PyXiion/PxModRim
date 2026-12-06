@@ -7,6 +7,13 @@ Rectangle {
     id: root
     color: Theme.elevate2
     property bool downloadEnabled: true
+    property var viewController: null
+    readonly property var ctrl: viewController
+        ? viewController
+        : (typeof downloadSidebar !== "undefined" ? downloadSidebar : null)
+    readonly property var modelObj: viewController
+        ? viewController.queueModel
+        : (typeof downloadQueueModel !== "undefined" ? downloadQueueModel : null)
 
     ColumnLayout {
         anchors.fill: parent
@@ -41,7 +48,7 @@ Rectangle {
                 anchors.fill: parent
                 visible: listView.count > 0
                 spacing: 2
-                model: downloadQueueModel
+                model: root.modelObj
 
                 ScrollBar.vertical: PxScrollBar {}
 
@@ -108,7 +115,7 @@ Rectangle {
                         enabled: model.status !== "queued" && model.status !== "downloading"
                         hoverEnabled: true
                         cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                        onClicked: downloadSidebar.removeItem(model.id)
+                        onClicked: if (root.ctrl) root.ctrl.removeItem(model.id)
                     }
                 }
             }
@@ -119,7 +126,7 @@ Rectangle {
             variant: "danger"
             text: "Clear queue"
             visible: listView.count > 0 && root.downloadEnabled
-            onClicked: downloadSidebar.clearQueue()
+            onClicked: if (root.ctrl) root.ctrl.clearQueue()
         }
 
         PxButton {
@@ -129,7 +136,7 @@ Rectangle {
             text: "Download all"
             visible: root.downloadEnabled
             enabled: listView.count > 0
-            onClicked: downloadSidebar.downloadRequested()
+            onClicked: if (root.ctrl) root.ctrl.downloadRequested()
         }
 
         PxButton {
@@ -138,7 +145,7 @@ Rectangle {
             variant: "dangerSolid"
             text: "Stop"
             visible: !root.downloadEnabled
-            onClicked: downloadSidebar.stopRequested()
+            onClicked: if (root.ctrl) root.ctrl.stopRequested()
         }
     }
 }

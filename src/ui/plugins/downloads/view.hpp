@@ -1,11 +1,11 @@
 #pragma once
 
 #include <QCoro/QCoroQmlTask>
-#include <QCoro/QCoroTask>
 
-#include "core/downloads/manager.hpp"
-#include "ui/plugins/downloads/model.hpp"
+#include "ui/plugins/downloads/controller.hpp"
 #include "ui/views/base.hpp"
+
+class QQuickWidget;
 
 namespace px::modrim {
 
@@ -22,15 +22,8 @@ class DownloadsViewPanel final : public BaseViewPanel {
   Q_INVOKABLE QCoro::QmlTask retryFailed();
 
  private:
-  QCoro::Task<void> retryFailedAsync();
-  DownloadManager& m_downloads;
-  DownloadsModel* m_model;
-  Event<QStringList>::Id m_batchId;
-  Event<DownloadItemStatus>::Id m_statusId;
-  Event<DownloadItemTitle>::Id m_titleId;
-  Event<QString>::Id m_phaseId;
-  Event<DownloadResult>::Id m_finishedId;
-  Event<bool>::Id m_busyId;
+  DownloadsController* m_controller;
+  QQuickWidget* m_qml;
 };
 
 }  // namespace px::modrim

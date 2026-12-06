@@ -4,6 +4,10 @@ import PxModRim
 
 Rectangle {
     id: card
+    property var viewController: null
+    readonly property var panelObj: viewController
+        ? viewController
+        : (typeof workshopPanel !== "undefined" ? workshopPanel : null)
     required property string itemId
     required property string kind
     required property string title
@@ -34,10 +38,10 @@ Rectangle {
     border.color: hover.hovered ? Theme.elevate4 : Theme.border
     clip: true
     HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
-    TapHandler { onTapped: workshopPanel.openItem(card.itemId, card.kind) }
+    TapHandler { onTapped: panelObj.openItem(card.itemId, card.kind) }
     Accessible.role: Accessible.Button
     Accessible.name: card.title
-    Accessible.onPressAction: workshopPanel.openItem(card.itemId, card.kind)
+    Accessible.onPressAction: panelObj.openItem(card.itemId, card.kind)
 
     FontMetrics { id: bodyMetrics; font.family: Theme.fontFamily; font.pixelSize: Theme.fontSizeMd }
 
@@ -121,14 +125,14 @@ Rectangle {
             text: card.actionLabel
             variant: card.state === "outdated" ? "warning" : "primary"
             enabled: !card.queued
-            onClicked: workshopPanel.downloadItem(card.itemId, card.kind)
+            onClicked: panelObj.downloadItem(card.itemId, card.kind)
         }
         PxButton {
             Layout.fillWidth: true
             visible: card.isMod && card.state === "installed"
             text: card.active ? "Deactivate" : "Activate"
             variant: card.active ? "danger" : "success"
-            onClicked: workshopPanel.toggleActivation(card.itemId)
+            onClicked: panelObj.toggleActivation(card.itemId)
         }
     }
 }

@@ -5,6 +5,10 @@ import PxModRim
 
 Rectangle {
     id: banner
+    property var viewController: null
+    readonly property var panelObj: viewController
+        ? viewController
+        : (typeof workshopPanel !== "undefined" ? workshopPanel : null)
     required property string itemId
     required property string kind
     required property string title
@@ -27,10 +31,10 @@ Rectangle {
     border.color: hover.hovered ? Theme.elevate4 : Theme.border
     clip: true
     HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
-    TapHandler { onTapped: workshopPanel.openItem(banner.itemId, banner.kind) }
+    TapHandler { onTapped: panelObj.openItem(banner.itemId, banner.kind) }
     Accessible.role: Accessible.Button
     Accessible.name: banner.title
-    Accessible.onPressAction: workshopPanel.openItem(banner.itemId, banner.kind)
+    Accessible.onPressAction: panelObj.openItem(banner.itemId, banner.kind)
 
     RowLayout {
         anchors.fill: parent
@@ -104,7 +108,7 @@ Rectangle {
                     iconName: banner.favourite ? "star-filled" : "star"
                     iconColor: banner.favourite ? Theme.warning : "transparent"
                     tooltip: banner.favourite ? "Remove from favourites" : "Add to favourites"
-                    onClicked: workshopPanel.toggleFavourite(banner.itemId)
+                    onClicked: panelObj.toggleFavourite(banner.itemId)
                 }
                 Text {
                     visible: banner.state === "installed"
@@ -118,7 +122,7 @@ Rectangle {
                     text: banner.actionLabel
                     variant: "primary"
                     enabled: !banner.queued
-                    onClicked: workshopPanel.downloadItem(banner.itemId, banner.kind)
+                    onClicked: panelObj.downloadItem(banner.itemId, banner.kind)
                 }
             }
         }

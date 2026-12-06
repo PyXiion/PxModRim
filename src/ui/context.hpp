@@ -16,8 +16,10 @@
 #include "core/context.hpp"
 #include "core/error.hpp"
 #include "core/plugin.hpp"
+#include "ui/qml_view.hpp"
 #include "ui/settings_section.hpp"
 #include "ui/ui_prefs.hpp"
+#include "ui/workspace_grouping.hpp"
 
 class QQmlEngine;
 
@@ -115,6 +117,24 @@ class AppContext {
     return m_railViews;
   }
 
+  // ── Whole-window QML views ────────────────────────
+  // Appends, or inserts at `position` when given. AppWindow.qml hosts these;
+  // the widget rail keeps using railViews() until M3.
+  template <QmlViewType V>
+  void addQmlView(std::optional<std::size_t> position = std::nullopt);
+  const std::vector<QmlViewSpec>& qmlViews() const noexcept {
+    return m_qmlViews;
+  }
+
+  // ── Workspace grouping ────────────────────────────
+  // Not owned; nullptr when the workspace UI plugin is absent.
+  WorkspaceGroupingBridge* workspaceGrouping() const noexcept {
+    return m_workspaceGrouping;
+  }
+  void setWorkspaceGrouping(WorkspaceGroupingBridge* bridge) noexcept {
+    m_workspaceGrouping = bridge;
+  }
+
   // ── Settings sections ─────────────────────────────
   // Each section is built per dialog, parented to that dialog.
   void addSettingsSection(SettingsSectionFactory factory);
@@ -155,6 +175,8 @@ class AppContext {
   CoreContext& m_core;
   UiPluginRegistry m_plugins;
   std::vector<RailViewSpec> m_railViews;
+  std::vector<QmlViewSpec> m_qmlViews;
+  WorkspaceGroupingBridge* m_workspaceGrouping = nullptr;
   std::vector<SettingsSectionFactory> m_settingsSections;
   Notifier* m_toasts = nullptr;
   std::function<void(const QString&)> m_navigate;
@@ -176,6 +198,22 @@ void AppContext::addRailView(std::optional<std::size_t> position) {
         std::move(spec));
   } else {
     m_railViews.push_back(std::move(spec));
+  }
+}
+
+template <QmlViewType V>
+void AppContext::addQmlView(std::optional<std::size_t> position) {
+  QmlViewSpec spec{
+      V::kQmlMeta,
+      [](CoreContext& ctx, AppContext& app, QObject* parent)
+          -> QmlViewController* { return new V(ctx, app, parent); },
+  };
+  if (position) {
+    m_qmlViews.insert(
+        m_qmlViews.begin() + static_cast<std::ptrdiff_t>(*position),
+        std::move(spec));
+  } else {
+    m_qmlViews.push_back(std::move(spec));
   }
 }
 

@@ -7,6 +7,14 @@ Rectangle {
     id: root
     color: Theme.elevate0
 
+    property var viewController: null
+    readonly property var panelObj: viewController
+        ? viewController
+        : (typeof downloadsPanel !== "undefined" ? downloadsPanel : null)
+    readonly property var modelObj: viewController
+        ? viewController.model
+        : (typeof downloadsModel !== "undefined" ? downloadsModel : null)
+
     readonly property var stateLabels: ({
         queued: "Queued",
         checking: "Checking",
@@ -25,7 +33,7 @@ Rectangle {
     }
 
     function summary() {
-        var m = downloadsModel
+        var m = modelObj
         if (m.total === 0)
             return "No downloads yet"
         var parts = [m.updated + " updated", m.unchanged + " up to date"]
@@ -65,30 +73,30 @@ Rectangle {
             Item { Layout.fillWidth: true }
 
             PxButton {
-                visible: downloadsModel.busy
+                visible: modelObj.busy
                 variant: "danger"
                 iconName: "close"
                 text: "Stop"
-                onClicked: downloadsPanel.stop()
+                onClicked: panelObj.stop()
             }
             PxButton {
-                visible: !downloadsModel.busy && downloadsModel.failed > 0
-                text: "Retry failed (" + downloadsModel.failed + ")"
+                visible: !modelObj.busy && modelObj.failed > 0
+                text: "Retry failed (" + modelObj.failed + ")"
                 iconName: "refresh"
-                onClicked: downloadsPanel.retryFailed()
+                onClicked: panelObj.retryFailed()
             }
             PxButton {
-                visible: !downloadsModel.busy && downloadsModel.total > 0
+                visible: !modelObj.busy && modelObj.total > 0
                 variant: "ghost"
                 text: "Clear"
-                onClicked: downloadsModel.clear()
+                onClicked: modelObj.clear()
             }
         }
 
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 96
-            visible: downloadsModel.total > 0
+            visible: modelObj.total > 0
             radius: Theme.radiusMd
             color: Theme.elevate2
 
@@ -105,7 +113,7 @@ Rectangle {
                 onPaint: {
                     var ctx = getContext("2d")
                     ctx.reset()
-                    var h = downloadsModel.speedHistory
+                    var h = modelObj.speedHistory
                     if (h.length < 2) return
                     var peak = Math.max.apply(null, h.concat([1]))
                     var stepX = width / (90 - 1)
@@ -129,7 +137,7 @@ Rectangle {
                     ctx.stroke()
                 }
                 Connections {
-                    target: downloadsModel
+                    target: modelObj
                     function onSpeedChanged() { graph.requestPaint() }
                 }
             }
@@ -138,7 +146,7 @@ Rectangle {
                 anchors.left: parent.left
                 anchors.top: parent.top
                 anchors.margins: 10
-                text: parent.formatBytes(downloadsModel.speed) + "/s"
+                text: parent.formatBytes(modelObj.speed) + "/s"
                 color: Theme.textMain
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSizeLg
@@ -149,9 +157,9 @@ Rectangle {
                 anchors.bottom: parent.bottom
                 anchors.margins: 10
                 visible: text.length > 0
-                text: downloadsModel.phase === "login" ? "Connecting\u2026"
-                    : downloadsModel.phase === "query"
-                        ? "Querying mod info\u2026 " + downloadsModel.resolved + " / " + downloadsModel.total
+                text: modelObj.phase === "login" ? "Connecting\u2026"
+                    : modelObj.phase === "query"
+                        ? "Querying mod info\u2026 " + modelObj.resolved + " / " + modelObj.total
                         : ""
                 color: Theme.textMuted
                 font.family: Theme.fontFamily
@@ -161,7 +169,7 @@ Rectangle {
                 anchors.right: parent.right
                 anchors.top: parent.top
                 anchors.margins: 10
-                text: "Downloaded " + parent.formatBytes(downloadsModel.bytesDone)
+                text: "Downloaded " + parent.formatBytes(modelObj.bytesDone)
                 color: Theme.textMuted
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSizeSm
@@ -170,31 +178,31 @@ Rectangle {
 
         PxProgressBar {
             Layout.fillWidth: true
-            visible: downloadsModel.total > 0
+            visible: modelObj.total > 0
             thickness: 6
             from: 0
-            to: Math.max(downloadsModel.total, 1)
-            value: downloadsModel.finished
+            to: Math.max(modelObj.total, 1)
+            value: modelObj.finished
         }
 
         RowLayout {
             Layout.fillWidth: true
-            visible: downloadsModel.total > 0
+            visible: modelObj.total > 0
             spacing: 6
 
             Repeater {
                 model: [
-                    { key: "all", label: "All", count: downloadsModel.total },
-                    { key: "active", label: "Active", count: downloadsModel.active },
-                    { key: "updated", label: "Updated", count: downloadsModel.updated },
-                    { key: "failed", label: "Failed", count: downloadsModel.failed }
+                    { key: "all", label: "All", count: modelObj.total },
+                    { key: "active", label: "Active", count: modelObj.active },
+                    { key: "updated", label: "Updated", count: modelObj.updated },
+                    { key: "failed", label: "Failed", count: modelObj.failed }
                 ]
                 PxButton {
                     required property var modelData
-                    variant: downloadsModel.filter === modelData.key ? "primary" : "ghost"
+                    variant: modelObj.filter === modelData.key ? "primary" : "ghost"
                     text: modelData.label + " " + modelData.count
                     implicitHeight: 28
-                    onClicked: downloadsModel.setFilter(modelData.key)
+                    onClicked: modelObj.setFilter(modelData.key)
                 }
             }
             Item { Layout.fillWidth: true }
@@ -208,8 +216,8 @@ Rectangle {
             EmptyState {
                 anchors.fill: parent
                 visible: listView.count === 0
-                title: downloadsModel.total === 0 ? "No downloads yet" : "Nothing in this filter"
-                detail: downloadsModel.total === 0
+                title: modelObj.total === 0 ? "No downloads yet" : "Nothing in this filter"
+                detail: modelObj.total === 0
                     ? "Updates from the mod list, organizer, header, auto-update and download-source tabs show up here."
                     : ""
             }
@@ -219,7 +227,7 @@ Rectangle {
                 objectName: "downloadsList"
                 anchors.fill: parent
                 spacing: 2
-                model: downloadsModel
+                model: modelObj
                 visible: count > 0
                 ScrollBar.vertical: PxScrollBar {}
 

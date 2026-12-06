@@ -1,5 +1,6 @@
 #include "ui/plugins/workshop/plugin.hpp"
 
+#include "ui/plugins/workshop/controller.hpp"
 #include "ui/plugins/workshop/view.hpp"
 
 namespace px::modrim::workshop {
@@ -28,6 +29,7 @@ WorkshopUiPlugin::WorkshopUiPlugin()
           {QStringLiteral("workshop_catalog"), QStringLiteral("downloads")}) {}
 void WorkshopUiPlugin::setup(AppContext& ctx) {
   ctx.addRailView<WorkshopViewPanel>();
+  ctx.addQmlView<WorkshopController>();
   auto* catalog = static_cast<workshop::WorkshopCatalog*>(
       ctx.coreContext().plugins().get(QStringLiteral("workshop_catalog")));
   ctx.addSettingsSection([catalog](QObject* parent) {
