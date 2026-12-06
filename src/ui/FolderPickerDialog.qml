@@ -81,13 +81,20 @@ PxDialog {
         }
 
         ScrollView {
+            id: pickerScroll
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
             // availableWidth spans the scrollbar band; reserve it so the bar
             // never covers folder names.
             contentWidth: availableWidth - Theme.scrollbarWidth
-            ScrollBar.vertical: PxScrollBar {}
+            // A ScrollView never positions a bar supplied to ScrollBar.vertical
+            // (only the style's own bar carries geometry), so place it here.
+            ScrollBar.vertical: PxScrollBar {
+                x: pickerScroll.mirrored ? 0 : pickerScroll.width - width
+                y: pickerScroll.topPadding
+                height: pickerScroll.availableHeight
+            }
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
             ListView {

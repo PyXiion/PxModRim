@@ -23,166 +23,150 @@ PxDialog {
     contentItem: ColumnLayout {
         spacing: 16
 
-        // Header, story and environment rows scroll as one block: on a short
-        // window the story keeps its natural height instead of being clipped
-        // to zero, and everything stays reachable.
-        ScrollView {
-            id: aboutScroll
+        RowLayout {
             Layout.fillWidth: true
-            Layout.fillHeight: true
-            clip: true
-            // availableWidth spans the scrollbar band; reserve it.
-            contentWidth: availableWidth - Theme.scrollbarWidth
-            ScrollBar.vertical: PxScrollBar {}
-            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            spacing: 18
+
+            Image {
+                Layout.alignment: Qt.AlignTop
+                sourceSize.width: 88
+                sourceSize.height: 88
+                source: Theme.logoSource
+                fillMode: Image.PreserveAspectFit
+            }
 
             ColumnLayout {
-                width: aboutScroll.availableWidth - Theme.scrollbarWidth
-                spacing: 16
+                Layout.fillWidth: true
+                spacing: 4
 
                 RowLayout {
                     Layout.fillWidth: true
-                    spacing: 18
-
-                    Image {
-                        Layout.alignment: Qt.AlignTop
-                        // The SVG's intrinsic size is far wider than the mark;
-                        // pin the slot so the header still fits a narrow dialog.
-                        Layout.preferredWidth: 88
-                        Layout.maximumWidth: 88
-                        Layout.preferredHeight: 88
-                        Layout.maximumHeight: 88
-                        sourceSize.width: 88
-                        sourceSize.height: 88
-                        source: Theme.logoSource
-                        fillMode: Image.PreserveAspectFit
-                    }
-
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 4
-
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 10
-
-                            Text {
-                                objectName: "aboutTitle"
-                                Layout.minimumWidth: 0
-                                text: "PxModRim"
-                                color: Theme.textMain
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 24
-                                font.weight: Font.Bold
-                            }
-
-                            PxBadge {
-                                objectName: "aboutVersionBadge"
-                                visible: root.appVersion.length > 0
-                                text: "v" + root.appVersion
-                                compact: true
-                            }
-
-                            Item { Layout.fillWidth: true }
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                            text: "A friendly, modern mod manager for RimWorld."
-                            color: Theme.textMuted
-                            font.family: Theme.fontFamily
-                            font.pixelSize: Theme.fontSizeMd
-                            wrapMode: Text.Wrap
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                            text: "Scan, sort, resolve dependencies, and manage large mod lists easily."
-                            color: Theme.textDim
-                            font.family: Theme.fontFamily
-                            font.pixelSize: Theme.fontSizeSm
-                            wrapMode: Text.Wrap
-                        }
-                    }
-                }
-
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 6
+                    spacing: 10
 
                     Text {
-                        text: "THE PROJECT"
+                        objectName: "aboutTitle"
+                        text: "PxModRim"
+                        color: Theme.textMain
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 24
+                        font.weight: Font.Bold
+                    }
+
+                    PxBadge {
+                        objectName: "aboutVersionBadge"
+                        visible: root.appVersion.length > 0
+                        text: "v" + root.appVersion
+                        compact: true
+                    }
+
+                    Item { Layout.fillWidth: true }
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    text: "A friendly, modern mod manager for RimWorld."
+                    color: Theme.textMuted
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fontSizeMd
+                    wrapMode: Text.Wrap
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    text: "Scan, sort, resolve dependencies, and manage large mod lists easily."
+                    color: Theme.textDim
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fontSizeSm
+                    wrapMode: Text.Wrap
+                }
+            }
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 6
+
+            Text {
+                text: "THE PROJECT"
+                color: Theme.textDim
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fontSizeXs
+                font.weight: Font.DemiBold
+                font.letterSpacing: 0.6
+                font.capitalization: Font.AllUppercase
+            }
+
+            Flickable {
+                id: storyFlick
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredHeight: 120
+                Layout.minimumHeight: 0
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                contentWidth: width
+                contentHeight: storyText.implicitHeight
+                ScrollBar.vertical: PxScrollBar {}
+
+                Text {
+                    id: storyText
+                    objectName: "aboutStory"
+                    width: storyFlick.width - Theme.scrollbarWidth
+                    textFormat: Text.RichText
+                    text: "I used RimPy and RimSort for a long time myself, but with recent "
+                          + "updates it kept getting slower and worse — some features even "
+                          + "broke my game 🙁<br><br>"
+                          + "I initially started working on a PR to fix most of the "
+                          + "parallelism issues in RimSort, but realized it didn't make much "
+                          + "sense. So I decided to try creating my own alternative with the "
+                          + "help of AI. The result is what you see on your screen.<br><br>"
+                          + "This is all just my personal opinion based on my experience with "
+                          + "RimSort at the time, and things may have changed for the better "
+                          + "since then (I hope so!).<br><br><b>— PyXiion</b>"
+                    color: Theme.textMuted
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fontSizeMd
+                    wrapMode: Text.WordWrap
+                }
+            }
+        }
+
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: 1
+            color: Theme.border
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 6
+
+            Repeater {
+                model: root.environmentRows
+
+                delegate: RowLayout {
+                    required property var modelData
+
+                    Layout.fillWidth: true
+                    spacing: 14
+
+                    Text {
+                        Layout.preferredWidth: 108
+                        text: modelData.label
                         color: Theme.textDim
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.fontSizeXs
                         font.weight: Font.DemiBold
-                        font.letterSpacing: 0.6
-                        font.capitalization: Font.AllUppercase
+                        font.letterSpacing: 0.4
                     }
 
                     Text {
-                        id: storyText
-                        objectName: "aboutStory"
                         Layout.fillWidth: true
-                        textFormat: Text.RichText
-                        text: "I used RimPy and RimSort for a long time myself, but with recent "
-                              + "updates it kept getting slower and worse — some features even "
-                              + "broke my game 🙁<br><br>"
-                              + "I initially started working on a PR to fix most of the "
-                              + "parallelism issues in RimSort, but realized it didn't make much "
-                              + "sense. So I decided to try creating my own alternative with the "
-                              + "help of AI. The result is what you see on your screen.<br><br>"
-                              + "This is all just my personal opinion based on my experience with "
-                              + "RimSort at the time, and things may have changed for the better "
-                              + "since then (I hope so!).<br><br><b>— PyXiion</b>"
-                        color: Theme.textMuted
+                        text: modelData.value
+                        color: Theme.textMain
                         font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fontSizeMd
-                        wrapMode: Text.WordWrap
-                    }
-                }
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    implicitHeight: 1
-                    color: Theme.border
-                }
-
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 6
-
-                    Repeater {
-                        model: root.environmentRows
-
-                        delegate: RowLayout {
-                            required property var modelData
-
-                            Layout.fillWidth: true
-                            spacing: 14
-
-                            Text {
-                                Layout.preferredWidth: 108
-                                Layout.alignment: Qt.AlignTop
-                                text: modelData.label
-                                color: Theme.textDim
-                                font.family: Theme.fontFamily
-                                font.pixelSize: Theme.fontSizeXs
-                                font.weight: Font.DemiBold
-                                font.letterSpacing: 0.4
-                            }
-
-                            Text {
-                                Layout.fillWidth: true
-                                text: modelData.value
-                                color: Theme.textMain
-                                font.family: Theme.fontFamily
-                                font.pixelSize: Theme.fontSizeSm
-                                wrapMode: Text.Wrap
-                            }
-                        }
+                        font.pixelSize: Theme.fontSizeSm
+                        wrapMode: Text.Wrap
                     }
                 }
             }

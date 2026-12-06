@@ -271,17 +271,24 @@ FocusScope {
 
         ScrollView {
             id: scrollArea
-            ScrollBar.vertical: PxScrollBar {}
+            // A ScrollView never positions a bar supplied to ScrollBar.vertical
+            // (only the style's own bar carries geometry), so place it here.
+            ScrollBar.vertical: PxScrollBar {
+                x: scrollArea.mirrored ? 0 : scrollArea.width - width
+                y: scrollArea.topPadding
+                height: scrollArea.availableHeight
+            }
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
             objectName: "organizerRuleScrollArea"
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
-            contentWidth: availableWidth
+            contentWidth: availableWidth - Theme.scrollbarWidth
             contentHeight: rulesColumn.height
 
             Column {
                 id: rulesColumn
-                width: scrollArea.availableWidth
+                width: scrollArea.availableWidth - Theme.scrollbarWidth
                 height: childrenRect.height
                 spacing: 6
 

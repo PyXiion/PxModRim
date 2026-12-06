@@ -98,6 +98,7 @@ PxDialog {
         }
 
         ScrollView {
+            id: notesScroll
             objectName: "updateDialogNotes"
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -105,7 +106,13 @@ PxDialog {
             // availableWidth still spans the scrollbar band; reserve it so the
             // bar never covers release-notes text.
             contentWidth: availableWidth - Theme.scrollbarWidth
-            ScrollBar.vertical: PxScrollBar {}
+            // A ScrollView never positions a bar supplied to ScrollBar.vertical
+            // (only the style's own bar carries geometry), so place it here.
+            ScrollBar.vertical: PxScrollBar {
+                x: notesScroll.mirrored ? 0 : notesScroll.width - width
+                y: notesScroll.topPadding
+                height: notesScroll.availableHeight
+            }
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
             Text {
