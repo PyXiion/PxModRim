@@ -7,6 +7,10 @@ Rectangle {
 
     default property alias content: row.data
 
+    // Hide when the dialog's own footer already places a left-aligned group and
+    // its own spacer, so the row does not get a second expanding gap.
+    property alias hasLeadingSpacer: leadingSpacer.visible
+
     implicitHeight: 56
     radius: Theme.radiusLg
     color: Theme.elevate1
@@ -32,6 +36,9 @@ Rectangle {
         anchors.rightMargin: 16
         spacing: 8
 
-        Item { Layout.fillWidth: true }
+        Item {
+            id: leadingSpacer
+            Layout.fillWidth: true
+        }
     }
 }

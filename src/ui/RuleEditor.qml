@@ -12,9 +12,18 @@ FocusScope {
     visible: opened
     focus: opened
 
-    property var ruleRows: organizerPanel ? organizerPanel.ruleRows : []
-    property var ruleFolders: organizerPanel ? organizerPanel.ruleFolders : []
-    property string errorMessage: organizerPanel ? organizerPanel.editorError : ""
+    // Set by RuleEditorDialog: PxDialog then owns the rounded corners, the 1px
+    // border and the footer, so the embedded editor drops its own.
+    property bool embedded: false
+
+    // Escape/Cancel in the host dialog: RuleEditorDialog maps this to reject().
+    signal cancelRequested()
+
+    readonly property bool hasOrganizer: typeof organizerPanel !== "undefined" && organizerPanel !== null
+
+    property var ruleRows: hasOrganizer ? organizerPanel.ruleRows : []
+    property var ruleFolders: hasOrganizer ? organizerPanel.ruleFolders : []
+    property string errorMessage: hasOrganizer ? organizerPanel.editorError : ""
 
 
     readonly property var fieldOptions: [
@@ -35,7 +44,7 @@ FocusScope {
     property bool previewPending: false
 
     function schedulePreview() {
-        if (!opened || loadingDraft || !organizerPanel || !organizerPanel.visible || !organizerPanel.ready)
+        if (!opened || loadingDraft || !hasOrganizer || !organizerPanel.visible || !organizerPanel.ready)
             return
         previewRevision++
         previewPending = true
@@ -46,7 +55,7 @@ FocusScope {
         id: previewTimer
         interval: 100
         onTriggered: {
-            if (root.opened && organizerPanel && organizerPanel.visible && organizerPanel.ready)
+            if (root.opened && root.hasOrganizer && organizerPanel.visible && organizerPanel.ready)
                 organizerPanel.requestRulePreview(root.draftRules(), root.previewRevision)
         }
     }
@@ -165,14 +174,16 @@ FocusScope {
     }
 
     function submitRules() {
-        organizerPanel.saveRules(draftRules())
+        if (hasOrganizer)
+            organizerPanel.saveRules(draftRules())
     }
 
 
     Connections {
-        target: organizerPanel
+        target: root.hasOrganizer ? organizerPanel : null
         function onRulesSaved() {
-            organizerPanel.closeRules()
+            if (root.hasOrganizer)
+                organizerPanel.closeRules()
         }
         function onRulePreviewReady(revision, result) {
             if (root.opened && revision === root.previewRevision) {
@@ -199,6 +210,7 @@ FocusScope {
 
     Rectangle {
         anchors.fill: parent
+        visible: !root.embedded
         color: Theme.elevate2
     }
 
@@ -206,7 +218,7 @@ FocusScope {
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.bottom: footer.top
+        anchors.bottom: footerLoader.top
         anchors.margins: 16
         spacing: 10
 
@@ -238,7 +250,7 @@ FocusScope {
                 variant: "secondary"
                 enabled: !root.draftDirty
                 ToolTip.text: "Add the built-in set of common folders and rules"
-                onClicked: organizerPanel.addStandardRules()
+                onClicked: if (root.hasOrganizer) organizerPanel.addStandardRules()
             }
 
             Item { Layout.fillWidth: true }
@@ -441,24 +453,33 @@ FocusScope {
         detail: root.hasFolders ? "Click “Add rule” to create one." : "Create a folder first."
     }
 
-    PxDialogFooter {
-        id: footer
+    Loader {
+        id: footerLoader
+        // Embedded, RuleEditorDialog hosts these buttons in the dialog's own
+        // PxDialogFooter; loading ours would duplicate them.
+        active: !root.embedded
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
 
-        PxButton {
-            objectName: "organizerCancelRules"
-            text: "Cancel"
-            variant: "ghost"
-            onClicked: organizerPanel.closeRules()
-        }
+        sourceComponent: PxDialogFooter {
+            PxButton {
+                objectName: "organizerCancelRules"
+                text: "Cancel"
+                variant: "ghost"
+                onClicked: {
+                    root.cancelRequested()
+                    if (root.hasOrganizer && organizerPanel.closeRules)
+                        organizerPanel.closeRules()
+                }
+            }
 
-        PxButton {
-            objectName: "organizerSaveRules"
-            text: "Save"
-            variant: "primary"
-            onClicked: root.submitRules()
+            PxButton {
+                objectName: "organizerSaveRules"
+                text: "Save"
+                variant: "primary"
+                onClicked: root.submitRules()
+            }
         }
     }
 }

@@ -35,6 +35,23 @@ Button {
 
     HoverHandler { cursorShape: control.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
 
+    Keys.onReturnPressed: event => {
+        if (control.enabled) {
+            control.animateClick()
+            event.accepted = true
+        } else {
+            event.accepted = false
+        }
+    }
+    Keys.onEnterPressed: event => {
+        if (control.enabled) {
+            control.animateClick()
+            event.accepted = true
+        } else {
+            event.accepted = false
+        }
+    }
+
     // Optional override for the icon/text colour (e.g. warning-tinted Save).
     property color iconColor: "transparent"
 

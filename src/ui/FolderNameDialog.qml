@@ -28,6 +28,10 @@ PxDialog {
         verb = actionLabel || "Create"
         fieldLabel = label || "Folder name"
         submitting = false
+        // The field's `text: root.initialName` binding is what fills it, but an
+        // edit in an earlier prompt wrote the text property directly and broke
+        // that binding, so assign it explicitly on every open.
+        nameInput.text = initialName
         open()
         nameInput.forceActiveFocus()
         nameInput.selectAll()
@@ -58,7 +62,6 @@ PxDialog {
             objectName: "folderNameInput"
             Layout.fillWidth: true
             placeholderText: "e.g. Quality of life"
-            text: root.initialName
             onAccepted: root.submit()
             Keys.onReturnPressed: root.submit()
             Keys.onEnterPressed: root.submit()

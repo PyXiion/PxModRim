@@ -70,7 +70,18 @@ Rectangle {
             modsList.positionViewAtIndex(idx, ListView.Center)
     }
 
+    function resetFilters() {
+        filterText = ""
+        slowOnly = false
+        activeOnly = false
+        expandedMods = {}
+        expandedPhases = {}
+        showAllPhases = {}
+    }
+
     function openMod(key) {
+        if (!hasData)
+            return
         const row = sourceData.mods.find(m => m.key === key)
         if (!row)
             return

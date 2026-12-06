@@ -14,8 +14,9 @@ PxDialog {
     width: 440
     closePolicy: Popup.CloseOnEscape
 
-    // True when the checkbox was ticked on the accept action.
-    signal accepted(bool dontAskAgain)
+    // True when the checkbox was ticked on the accept action. Named apart from
+    // Dialog.accepted so the inherited signal keeps meaning "popup accepted".
+    signal confirmed(bool dontAskAgain)
     // The optional third action (extraText) was chosen.
     signal extraChosen()
 
@@ -74,7 +75,7 @@ PxDialog {
         settled = true
         const checked = showDontAskAgain && dontAskAgain
         close()
-        root.accepted(checked)
+        root.confirmed(checked)
     }
 
     function chooseExtra() {
@@ -86,6 +87,7 @@ PxDialog {
     }
 
     onOpened: settled = false
+    onAccepted: settled = true
     // Dialog.reject() (Escape, programmatic reject) already reported the
     // rejection through the inherited signal.
     onRejected: settled = true
@@ -168,6 +170,9 @@ PxDialog {
     }
 
     footer: PxDialogFooter {
+        // Extra/Reject sit left of the footer's own expanding spacer.
+        hasLeadingSpacer: false
+
         PxButton {
             objectName: "confirmDialogExtra"
             visible: root.extraText.length > 0

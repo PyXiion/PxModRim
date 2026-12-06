@@ -84,8 +84,11 @@ PxDialog {
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
-            contentWidth: availableWidth
+            // availableWidth spans the scrollbar band; reserve it so the bar
+            // never covers folder names.
+            contentWidth: availableWidth - Theme.scrollbarWidth
             ScrollBar.vertical: PxScrollBar {}
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
             ListView {
                 id: rowList

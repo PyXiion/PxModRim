@@ -12,6 +12,10 @@ PxDialog {
     height: Math.min(760, parent ? parent.height - 48 : 760)
     title: "Startup impact"
     padding: 0
+    topPadding: 0
+    leftPadding: 1
+    rightPadding: 1
+    bottomPadding: 0
     closePolicy: Popup.CloseOnEscape
 
     property var sourceData: null
@@ -20,6 +24,8 @@ PxDialog {
     readonly property alias analytics: analyticsView
 
     function openWithData(data, key) {
+        // Filters from a previous open must not hide the requested mod.
+        analyticsView.resetFilters()
         sourceData = data === undefined ? null : data
         selectedKey = key || ""
         open()

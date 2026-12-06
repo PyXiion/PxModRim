@@ -2,9 +2,9 @@ import QtQuick
 import QtQuick.Controls
 import PxModRim
 
-// Modal host for RuleEditor.qml, which keeps its own draft state, preview and
-// footer and talks to `organizerPanel`. This frames it as a PxDialog instead of
-// a QQuickWidget inside a QDialog.
+// Modal host for RuleEditor.qml. The editor keeps its own draft state, preview
+// and organizer-panel calls; this dialog provides the frame (rounded corners,
+// border, footer buttons) and maps the editor's actions onto accept/reject.
 PxDialog {
     id: root
 
@@ -13,6 +13,10 @@ PxDialog {
     height: Math.min(760, parent ? parent.height - 48 : 760)
     title: "Auto-Folder Rules"
     padding: 0
+    topPadding: 0
+    leftPadding: 1
+    rightPadding: 1
+    bottomPadding: 1
     closePolicy: Popup.CloseOnEscape
 
     readonly property alias editor: editorView
@@ -31,16 +35,10 @@ PxDialog {
 
     onClosed: editorView.closeEditor()
 
-    // RuleEditor reports a successful save on the organizer panel; that closes
-    // the modal in the pure-QML shell, where no QDialog owns the editor.
-    Connections {
-        target: typeof organizerPanel !== "undefined" ? organizerPanel : null
+    // Escape and the footer's Cancel both reject: close the dialog and leave
+    // the saved rules untouched.
+    onRejected: editorView.closeEditor()
 
-        function onRulesSaved() { root.closeEditor() }
-    }
-
-    // RuleEditor draws its own footer and fills its host, so it is clipped to
-    // the dialog's rounded body instead of painting square corners.
     contentItem: Item {
         id: contentHost
         clip: true
@@ -49,6 +47,32 @@ PxDialog {
             id: editorView
             objectName: "ruleEditorContent"
             anchors.fill: parent
+            embedded: true
+            onCancelRequested: root.reject()
         }
+    }
+
+    footer: PxDialogFooter {
+        PxButton {
+            objectName: "organizerCancelRules"
+            text: "Cancel"
+            variant: "ghost"
+            onClicked: root.reject()
+        }
+
+        PxButton {
+            objectName: "organizerSaveRules"
+            text: "Save"
+            variant: "primary"
+            onClicked: root.editor.submitRules()
+        }
+    }
+
+    // The organizer panel reports a successful save; that is the dialog's
+    // accept, in both the pure-QML shell and the QWidget-hosted editor.
+    Connections {
+        target: typeof organizerPanel !== "undefined" ? organizerPanel : null
+
+        function onRulesSaved() { root.accept() }
     }
 }

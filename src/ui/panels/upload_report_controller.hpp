@@ -23,8 +23,8 @@ class UploadReportController : public QObject {
 
  public:
   // `ctx` and `toast` are not owned and must outlive this object.
-  UploadReportController(CoreContext& ctx, Notifier* toast = nullptr,
-                         QObject* parent = nullptr);
+  explicit UploadReportController(CoreContext& ctx, Notifier* toast = nullptr,
+                                  QObject* parent = nullptr);
 
   bool busy() const { return m_busy; }
   const QString& errorMessage() const { return m_error; }
@@ -38,6 +38,8 @@ class UploadReportController : public QObject {
   // Builds the report when needed, then hands its text to the shell, which owns
   // the native save dialog.
   Q_INVOKABLE QCoro::QmlTask requestSaveToFile();
+  // Forgets the result and cancels an in-flight upload/save: their completion
+  // sees a newer generation and discards everything they produced.
   Q_INVOKABLE void clearResult();
 
  signals:
@@ -55,11 +57,16 @@ class UploadReportController : public QObject {
   QCoro::Task<void> uploadReport();
   QCoro::Task<void> saveReport();
 
+  // Ignores a task whose dialog was closed or reset while it ran.
+  bool stale(quint64 generation) const { return generation != m_generation; }
+  void setBusy(bool busy);
+
   CoreContext& m_ctx;
   Notifier* m_toast;
   QString m_report;
   QString m_url;
   QString m_error;
   bool m_busy = false;
+  quint64 m_generation = 0;
 };
 }  // namespace px::modrim

@@ -16,7 +16,7 @@ PxDialog {
 
     property var rows: []
 
-    readonly property var visibleRows: rows.filter(row => row && row.keys)
+    readonly property var visibleRows: (rows || []).filter(row => row && row.keys)
 
     function sectionTitle(index) {
         const row = visibleRows[index]
@@ -34,8 +34,11 @@ PxDialog {
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
-            contentWidth: availableWidth
+            // availableWidth spans the scrollbar band; reserve it so the bar
+            // never covers shortcut rows.
+            contentWidth: availableWidth - Theme.scrollbarWidth
             ScrollBar.vertical: PxScrollBar {}
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
             ColumnLayout {
                 width: parent.width

@@ -102,8 +102,11 @@ PxDialog {
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
-            contentWidth: availableWidth
+            // availableWidth still spans the scrollbar band; reserve it so the
+            // bar never covers release-notes text.
+            contentWidth: availableWidth - Theme.scrollbarWidth
             ScrollBar.vertical: PxScrollBar {}
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
             Text {
                 width: parent.width
@@ -113,9 +116,14 @@ PxDialog {
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSizeMd
                 wrapMode: Text.Wrap
+                linkColor: Theme.primary
                 onLinkActivated: link => {
                     if (root.isWebUrl(link))
                         Qt.openUrlExternally(link)
+                }
+
+                HoverHandler {
+                    cursorShape: parent.hoveredLink.length > 0 ? Qt.PointingHandCursor : Qt.ArrowCursor
                 }
             }
         }
@@ -131,6 +139,9 @@ PxDialog {
     }
 
     footer: PxDialogFooter {
+        // Skip is left-aligned before the footer's own expanding spacer.
+        hasLeadingSpacer: false
+
         PxButton {
             objectName: "updateDialogSkip"
             text: "Skip This Version"

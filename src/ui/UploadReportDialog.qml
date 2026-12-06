@@ -28,6 +28,7 @@ PxDialog {
             controller.clearResult()
     }
 
+    onClosed: root.reset()
     Component.onDestruction: root.reset()
 
     contentItem: ColumnLayout {
@@ -189,6 +190,9 @@ PxDialog {
     }
 
     footer: PxDialogFooter {
+        // Save/Copy is left-aligned before the footer's own expanding spacer.
+        hasLeadingSpacer: false
+
         PxButton {
             objectName: "uploadReportSave"
             visible: root.url.length === 0

@@ -29,6 +29,12 @@ UploadReportController::UploadReportController(CoreContext& ctx,
                                                Notifier* toast, QObject* parent)
     : QObject(parent), m_ctx(ctx), m_toast(toast) {}
 
+void UploadReportController::setBusy(bool busy) {
+  if (m_busy == busy) return;
+  m_busy = busy;
+  Q_EMIT busyChanged();
+}
+
 QCoro::QmlTask UploadReportController::upload() { return uploadReport(); }
 
 QCoro::QmlTask UploadReportController::requestSaveToFile() {
@@ -48,25 +54,24 @@ QCoro::Task<QString> UploadReportController::buildReport() {
 
 QCoro::Task<void> UploadReportController::uploadReport() {
   if (m_busy) co_return;
-  m_busy = true;
+  const quint64 generation = m_generation;
+  setBusy(true);
   m_error.clear();
   m_url.clear();
-  Q_EMIT busyChanged();
   Q_EMIT errorChanged();
   Q_EMIT urlChanged();
 
   // Nothing below may touch `this` after an await without checking `alive`.
   const QPointer<UploadReportController> alive(this);
   QString report = co_await buildReport();
-  if (!alive) co_return;
+  if (!alive || stale(generation)) co_return;
   m_report = std::move(report);
   Q_EMIT reportChanged();
 
   support::PasteUploader uploader(m_ctx.network(), uploadEndpoint(m_ctx));
   auto result = co_await uploader.upload(m_report);
-  if (!alive) co_return;
-  m_busy = false;
-  Q_EMIT busyChanged();
+  if (!alive || stale(generation)) co_return;
+  setBusy(false);
   if (!result) {
     m_error = result.error().message;
     Q_EMIT errorChanged();
@@ -81,10 +86,14 @@ QCoro::Task<void> UploadReportController::uploadReport() {
 }
 
 QCoro::Task<void> UploadReportController::saveReport() {
+  if (m_busy) co_return;
+  const quint64 generation = m_generation;
   if (m_report.isEmpty()) {
+    setBusy(true);
     const QPointer<UploadReportController> alive(this);
     QString report = co_await buildReport();
-    if (!alive) co_return;
+    if (!alive || stale(generation)) co_return;
+    setBusy(false);
     m_report = std::move(report);
     Q_EMIT reportChanged();
     if (m_report.isEmpty()) co_return;
@@ -95,9 +104,14 @@ QCoro::Task<void> UploadReportController::saveReport() {
 void UploadReportController::copyUrl() const {
   if (m_url.isEmpty()) return;
   QGuiApplication::clipboard()->setText(m_url);
+  if (m_toast) m_toast->success(tr("Link copied"), 2000);
 }
 
 void UploadReportController::clearResult() {
+  // Cancels whatever the current generation is producing: its awaits resume
+  // stale and discard their outcome.
+  ++m_generation;
+  setBusy(false);
   const bool hadUrl = !m_url.isEmpty();
   const bool hadError = !m_error.isEmpty();
   const bool hadReport = !m_report.isEmpty();
