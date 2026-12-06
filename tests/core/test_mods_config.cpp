@@ -1,8 +1,10 @@
 #include <QDir>
 #include <QFileInfo>
+#include <QSaveFile>
 #include <QStringList>
 #include <QTemporaryDir>
 #include <string>
+#include <string_view>
 
 #include <catch2/catch_test_macros.hpp>
 #include <pugixml.hpp>
@@ -381,6 +383,41 @@ TEST_CASE(
   const auto backup = parseModsConfig(backups.first());
   REQUIRE(backup.has_value());
   REQUIRE(backup->activeMods == QList<CaseInsensitiveStr>{pid("mod.current")});
+}
+
+TEST_CASE(
+    "config digest distinguishes missing, changed and atomically replaced "
+    "files") {
+  QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+  const QString path = dir.filePath(QStringLiteral("ModsConfig.xml"));
+
+  const QByteArray missing = modsConfigDigest(path);
+  CHECK(missing == QByteArrayLiteral("missing"));
+
+  REQUIRE(writeBytes(path, kSampleXml));
+  const QByteArray original = modsConfigDigest(path);
+  CHECK(original.startsWith(QByteArrayLiteral("sha256:")));
+  CHECK(original != missing);
+  CHECK(modsConfigDigest(path) == original);
+
+  // Same content through an atomic replacement keeps the digest, so inode
+  // changes alone never look like an external edit.
+  {
+    QSaveFile replacement(path);
+    REQUIRE(replacement.open(QIODevice::WriteOnly));
+    REQUIRE(replacement.write(kSampleXml) ==
+            static_cast<qint64>(std::string_view(kSampleXml).size()));
+    REQUIRE(replacement.commit());
+  }
+  CHECK(modsConfigDigest(path) == original);
+
+  REQUIRE(writeBytes(path, "not a mods config"));
+  const QByteArray changed = modsConfigDigest(path);
+  CHECK(changed != original);
+
+  REQUIRE(QFile::remove(path));
+  CHECK(modsConfigDigest(path) == missing);
 }
 
 TEST_CASE("invalid snapshots never change the current file") {

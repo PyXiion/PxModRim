@@ -31,7 +31,13 @@ CoreContext::CoreContext(AppConfig cfg, ConfigService& configService)
   m_plugins.registerPlugin(std::make_unique<DownloadManager>());
 }
 
-CoreContext::~CoreContext() = default;
+CoreContext::~CoreContext() {
+  // The plugin registry (and its DownloadManager) dies before the services, so
+  // the watcher must stop listening to it while both are still alive.
+  if (m_modService) {
+    m_modService->detachWatcherDownloads();
+  }
+}
 
 std::unique_ptr<CoreContext> CoreContext::create(AppConfig cfg,
                                                  ConfigService& configService) {
@@ -89,6 +95,31 @@ void CoreContext::setActive(QStringList uuids) {
   invalidateSortInputs();
   m_activeStateChanged.notify(m_activeUuids);
 }
+
+bool CoreContext::updateDiscoveredModsKeepingActive(
+    QHash<QString, ListedModPtr> mods) {
+  m_mods = std::move(mods);
+  const auto prune = [this](QStringList& uuids) {
+    return uuids.removeIf([this](const QString& uuid) {
+      return !m_mods.contains(uuid);
+    }) > 0;
+  };
+  const bool activeChanged = prune(m_activeUuids);
+  prune(m_loadedActiveUuids);
+  invalidateSortInputs();
+  if (activeChanged) {
+    m_diagnosticsService->rebuild(m_activeUuids);
+    m_activeStateChanged.notify(m_activeUuids);
+  }
+  return activeChanged;
+}
+
+void CoreContext::setLoadedActive(QStringList uuids) {
+  m_loadedActiveUuids = uuids;
+  setActive(std::move(uuids));
+}
+
+void CoreContext::markActiveAsLoaded() { m_loadedActiveUuids = m_activeUuids; }
 
 QCoro::Task<AutoSortResult> CoreContext::autoSort() {
   const QSet<QString> active(m_activeUuids.cbegin(), m_activeUuids.cend());

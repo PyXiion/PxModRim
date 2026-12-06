@@ -7,6 +7,7 @@
 #include <memory>
 #include <optional>
 #include <variant>
+#include <vector>
 
 #include <QCoro/QCoroTask>
 
@@ -20,6 +21,7 @@
 namespace px::modrim {
 
 class CoreContext;
+class ModWatcher;
 
 // Orchestrates mod discovery and lifecycle across a set of providers.
 class ModService {
@@ -29,10 +31,19 @@ class ModService {
   // a config service.
   ModService(CoreContext& ctx, providers::ProviderList providers,
              std::unique_ptr<services::MetadataCache> metadataCache = nullptr);
+  ~ModService();
+
+  ModService(const ModService&) = delete;
+  ModService& operator=(const ModService&) = delete;
 
   startup_impact::StartupImpactService& startupImpact() noexcept {
     return m_startupImpact;
   }
+
+  // The watcher that turns external filesystem changes into reloads.
+  ModWatcher& watcher() noexcept;
+  // Detaches the watcher from the download manager before the manager dies.
+  void detachWatcherDownloads();
 
   // Replaces the provider set.
   void resetProviders(providers::ProviderList providers);
@@ -42,8 +53,18 @@ class ModService {
   // window construction. Nothing is published until reload() awaits them.
   void prefetch();
 
-  // Reparses About.xml files when `full` is set.
-  QCoro::Task<Result<void>> reload(bool full = false);
+  // Reparses About.xml files when `full` is set. Overlapping calls are
+  // serialized: a call made while one runs coalesces into a single rerun after
+  // it. `preserveUnsavedActive` keeps the in-memory active order (pruning
+  // removed UUIDs) instead of applying ModsConfig.xml.
+  QCoro::Task<Result<void>> reload(bool full = false,
+                                   bool preserveUnsavedActive = false);
+
+  // Re-reads the active order from ModsConfig.xml, discarding unsaved edits.
+  void reloadActiveFromDisk();
+  // Keeps the current active order and treats it as saved, dismissing an
+  // external ModsConfig.xml change.
+  void keepActiveEdits();
 
   // Available mod-list snapshots, newest first.
   QStringList getSnapshots() const;
@@ -57,8 +78,12 @@ class ModService {
   void closeSync();
 
   Event<std::monostate> modsChanged;
+  // An external ModsConfig.xml change arrived while the active order has
+  // unsaved edits; the UI chooses reloadActiveFromDisk() or keepActiveEdits().
+  Event<std::monostate> externalModsConfigChanged;
 
  private:
+  struct ReloadRequest;
   struct Prefetch {
     Profiler timer;
     QCoro::Task<Result<providers::ModMap>> discovery;
@@ -73,18 +98,33 @@ class ModService {
                                                  bool forceReparse);
   QCoro::Task<void> drainPrefetch();
   QCoro::Task<Result<void>> runRefreshPipeline(const QString& label,
-                                               bool forceReparse);
+                                               bool forceReparse,
+                                               bool preserveUnsavedActive);
+  QCoro::Task<void> runWatcherReload(bool full, bool preserveUnsavedActive);
+  QCoro::Task<void> drainWatcherReloads();
+  void scheduleWatcherReload(bool full, bool preserveUnsavedActive);
+  void onModDirectoriesChanged();
+  void onModsConfigChanged();
+  void updateWatchedPaths(const AppConfig& cfg);
   QString snapshotsDir() const;
 
   CoreContext& m_ctx;
   providers::ProviderList m_providers;
   std::unique_ptr<services::MetadataCache> m_metadataCache;
   startup_impact::StartupImpactService m_startupImpact;
+  std::unique_ptr<ModWatcher> m_watcher;
+  Event<AppConfig>::Id m_configChangedId = 0;
   // Heap-stored so the running discovery coroutine keeps a valid timer
   // reference when a reload takes ownership of the prefetch.
   std::unique_ptr<Prefetch> m_prefetch;
   // Serializes ModsConfig.xml writes; they run on the thread pool.
   mutable QMutex m_saveMutex;
+  bool m_closing = false;
+  bool m_reloadRunning = false;
+  std::shared_ptr<ReloadRequest> m_pendingReload;
+  // Watcher-triggered reloads outlive their signal handlers; each task stays
+  // alive until it completes (finished ones are pruned on the next trigger).
+  std::vector<QCoro::Task<void>> m_watcherReloads;
 };
 
 }  // namespace px::modrim

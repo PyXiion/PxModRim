@@ -56,6 +56,16 @@ class CoreContext {
   // Replaces all mods and the active list, taking ownership of the data.
   void load(QHash<QString, ListedModPtr> mods, QStringList activeUuids);
   void setActive(QStringList uuids);
+  // Replaces discovered mods while keeping the in-memory active order; UUIDs
+  // that are no longer discovered are pruned from it and from the disk-loaded
+  // baseline. Returns true when pruning changed the active order.
+  bool updateDiscoveredModsKeepingActive(QHash<QString, ListedModPtr> mods);
+  // Applies an active order read from ModsConfig.xml and marks it as the
+  // disk-loaded baseline.
+  void setLoadedActive(QStringList uuids);
+  // Treats the current active order as the saved baseline without touching
+  // ModsConfig.xml, dismissing an external change while keeping local edits.
+  void markActiveAsLoaded();
   // Enables missing dependencies, then sorts the active mods. A sort whose
   // inputs changed while its worker ran is discarded, leaving the current
   // order untouched.
@@ -79,6 +89,9 @@ class CoreContext {
   // Active UUIDs as last loaded from disk, unaffected by later edits.
   const QStringList& loadedActiveUuids() const noexcept {
     return m_loadedActiveUuids;
+  }
+  bool hasUnsavedActiveChanges() const noexcept {
+    return m_activeUuids != m_loadedActiveUuids;
   }
   // "Unknown" when the game is not configured or its version cannot be read.
   const QString& gameVersion() const noexcept { return m_gameVersion; }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QByteArray>
 #include <QString>
 #include <QStringList>
 #include <optional>
@@ -15,6 +16,11 @@ QString modsConfigPath(const QString& configFolder);
 // Parses ModsConfig.xml. nullopt when the file is unreadable, malformed, or not
 // a ModsConfig document.
 std::optional<ModsConfig> parseModsConfig(const QString& path);
+
+// Content digest of ModsConfig.xml: a file-state tag followed by the SHA-256 of
+// its bytes, so creation, removal and content changes are distinguishable
+// without watching the file itself (atomic replacement changes its inode).
+QByteArray modsConfigDigest(const QString& path);
 
 // Snapshot files in `snapshots_dir`, newest first.
 QStringList getSnapshots(const QString& snapshotsDir);

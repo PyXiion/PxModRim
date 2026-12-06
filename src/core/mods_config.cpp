@@ -1,5 +1,6 @@
 #include "core/mods_config.hpp"
 
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -196,6 +197,19 @@ std::optional<ModsConfig> parseModsConfig(const QString& path) {
 
 QString modsConfigPath(const QString& configFolder) {
   return QDir(configFolder).filePath(QStringLiteral("ModsConfig.xml"));
+}
+
+QByteArray modsConfigDigest(const QString& path) {
+  QFile file(path);
+  if (!file.open(QIODevice::ReadOnly)) {
+    return QFileInfo::exists(path) ? QByteArrayLiteral("unreadable")
+                                   : QByteArrayLiteral("missing");
+  }
+  QCryptographicHash hash(QCryptographicHash::Sha256);
+  if (!hash.addData(&file)) {
+    return QByteArrayLiteral("unreadable");
+  }
+  return QByteArrayLiteral("sha256:") + hash.result();
 }
 
 QStringList getSnapshots(const QString& snapshotsDir) {
