@@ -89,7 +89,7 @@ Core and the shell (`ui/window`, `ui/panels`) never name a concrete plugin; only
 - Logging: spdlog. Log file `logs/pxmodrim.log` under the config directory; `PX_LOG_LEVEL` sets the level.
 - Settings are JSON through glaze (`ConfigService`, `PluginConfig`): `config.json` and `plugins/<name>.json` in the config directory.
 - Git renames: `git mv`.
-- Ask the user before picking a Qt/QML widget type.
+- Use QML everywhere for UI (no `QWidget`/`QDialog` views or controls; use `QFileDialog` only for native OS file/folder pickers).
 - Always make commits on the go — never leave the working tree uncommitted at milestones or task completion.
 
 ## Coroutines
