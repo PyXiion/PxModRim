@@ -6,12 +6,11 @@
 #include <utility>
 #include <vector>
 
-#include "core/sort/tiers.hpp"
-
 namespace px::modrim::checker {
 namespace {
 
 using sort::PackageGraph;
+using sort::SortKey;
 using sort::Tier;
 
 // Dependency edges point from a mod to the mods that must load before it;
@@ -72,39 +71,6 @@ QSet<PackageId> communityFlagged(const sort::CommunityRules* rules,
   return flagged;
 }
 
-// Position of each package id in the tier config, so the user's explicit picks
-// sort first.
-QHash<PackageId, int> buildConfigPriority(const sort::TierConfig& tierConfig) {
-  QHash<PackageId, int> priority;
-  for (std::size_t i = 0; i < tierConfig.tier_0.size(); ++i) {
-    priority.insert(tierConfig.tier_0[i], static_cast<int>(i));
-  }
-  // Tier 1 and tier 3 only fill in ids that tier 0 did not already place, and
-  // they are numbered after the earlier lists.
-  int base = static_cast<int>(tierConfig.tier_0.size());
-  for (const auto* list : {&tierConfig.tier_1, &tierConfig.tier_3}) {
-    for (std::size_t i = 0; i < list->size(); ++i) {
-      const PackageId& pid = (*list)[i];
-      if (!priority.contains(pid)) {
-        priority.insert(pid, base + static_cast<int>(i));
-      }
-    }
-    base += static_cast<int>(list->size());
-  }
-  return priority;
-}
-
-struct SortKey {
-  int priority;
-  PackageId pid;
-};
-
-SortKey makeKey(const PackageId& pid,
-                const QHash<PackageId, int>& configPriority) {
-  return SortKey{
-      configPriority.value(pid, static_cast<int>(configPriority.size())), pid};
-}
-
 bool keyLess(const SortKey& a, const SortKey& b) {
   if (a.priority != b.priority) {
     return a.priority < b.priority;
@@ -117,16 +83,17 @@ bool keyGreater(const SortKey& a, const SortKey& b) { return keyLess(b, a); }
 
 }  // namespace
 
-QList<PackageId> topologicalSort(
+TopologicalSortResult topologicalSortWithAnalysis(
     const QHash<PackageId, std::shared_ptr<AboutXmlMod>>& activeMods,
     const ConstraintGraph& graph, const sort::SortSettings& settings,
     const sort::CommunityRules* communityRules, Profiler* timer) {
   Profiler local;
   Profiler& t = timer != nullptr ? *timer : local;
 
+  TopologicalSortResult result;
   const QSet<PackageId> allPids(activeMods.keyBegin(), activeMods.keyEnd());
   if (allPids.isEmpty()) {
-    return {};
+    return result;
   }
 
   PackageGraph deps;
@@ -148,11 +115,10 @@ QList<PackageId> topologicalSort(
                                 &sort::CommunityRule::loadLast);
   }
 
-  QHash<PackageId, Tier> tiers;
   {
     auto scope = t("assign_tiers");
-    tiers = sort::assignTiers(allPids, deps, revDeps, loadFirst, loadLast,
-                              settings.tier_config);
+    result.analysis = sort::analyzeTiers(allPids, deps, revDeps, loadFirst,
+                                         loadLast, settings.tier_config);
   }
 
   constexpr std::array<std::pair<Tier, const char*>, 4> kTierPasses{{
@@ -161,10 +127,12 @@ QList<PackageId> topologicalSort(
       {Tier::kTier2, "kahn_tier_2"},
       {Tier::kTier3, "kahn_tier_3"},
   }};
-  const QHash<PackageId, int> configPriority =
-      buildConfigPriority(settings.tier_config);
 
-  QList<PackageId> order;
+  const QHash<PackageId, sort::TierAssignment>& assignments =
+      result.analysis.assignments;
+  const QHash<PackageId, SortKey>& keys = result.analysis.keys;
+
+  QList<PackageId>& order = result.order;
   QSet<PackageId> ordered;
   for (const auto& [tier, label] : kTierPasses) {
     QSet<PackageId> tierPids;
@@ -172,8 +140,8 @@ QList<PackageId> topologicalSort(
       if (ordered.contains(pid)) {
         continue;
       }
-      const auto assigned = tiers.constFind(pid);
-      if (assigned != tiers.cend() && assigned.value() == tier) {
+      const auto assigned = assignments.constFind(pid);
+      if (assigned != assignments.cend() && assigned.value().tier == tier) {
         tierPids.insert(pid);
       }
     }
@@ -199,7 +167,7 @@ QList<PackageId> topologicalSort(
     std::vector<SortKey> queue;
     for (const PackageId& pid : tierPids) {
       if (indegree.value(pid) == 0) {
-        queue.push_back(makeKey(pid, configPriority));
+        queue.push_back(keys.value(pid));
       }
     }
     std::ranges::make_heap(queue, keyGreater);
@@ -213,7 +181,7 @@ QList<PackageId> topologicalSort(
 
       for (const PackageId& dependent : rev.value(pid)) {
         if (--indegree[dependent] == 0) {
-          queue.push_back(makeKey(dependent, configPriority));
+          queue.push_back(keys.value(dependent));
           std::ranges::push_heap(queue, keyGreater);
         }
       }
@@ -224,17 +192,80 @@ QList<PackageId> topologicalSort(
     std::vector<SortKey> remaining;
     for (const PackageId& pid : tierPids) {
       if (!ordered.contains(pid)) {
-        remaining.push_back(makeKey(pid, configPriority));
+        remaining.push_back(keys.value(pid));
       }
+    }
+    if (!remaining.empty()) {
+      result.analysis.inCycleFallback = true;
     }
     std::ranges::sort(remaining, keyLess);
     for (const SortKey& key : remaining) {
       order.append(key.pid);
       ordered.insert(key.pid);
+      result.analysis.cycleFallback.insert(key.pid);
     }
   }
 
-  return order;
+  return result;
+}
+
+QList<PackageId> topologicalSort(
+    const QHash<PackageId, std::shared_ptr<AboutXmlMod>>& activeMods,
+    const ConstraintGraph& graph, const sort::SortSettings& settings,
+    const sort::CommunityRules* communityRules, Profiler* timer) {
+  return topologicalSortWithAnalysis(activeMods, graph, settings,
+                                     communityRules, timer)
+      .order;
+}
+
+OrderExplanation explainOrder(const ConstraintGraph& graph,
+                              const PackageId& earlier, const PackageId& later,
+                              const sort::SortAnalysis& analysis) {
+  OrderExplanation explanation;
+  const auto earlierIt = analysis.assignments.constFind(earlier);
+  const auto laterIt = analysis.assignments.constFind(later);
+  if (earlierIt == analysis.assignments.cend() ||
+      laterIt == analysis.assignments.cend()) {
+    return explanation;
+  }
+
+  explanation.earlier = earlierIt.value();
+  explanation.later = laterIt.value();
+  explanation.earlierKey = analysis.keys.value(earlier);
+  explanation.laterKey = analysis.keys.value(later);
+
+  if (explanation.earlier.tier != explanation.later.tier) {
+    explanation.kind = OrderExplanationKind::kTierDifference;
+    explanation.earlierBeforeLater =
+        static_cast<int>(explanation.earlier.tier) <
+        static_cast<int>(explanation.later.tier);
+    return explanation;
+  }
+
+  const bool earlierFallback = analysis.cycleFallback.contains(earlier);
+  const bool laterFallback = analysis.cycleFallback.contains(later);
+  if (earlierFallback || laterFallback) {
+    explanation.kind = OrderExplanationKind::kCycleFallback;
+    if (earlierFallback != laterFallback) {
+      explanation.earlierBeforeLater = !earlierFallback;
+    } else {
+      explanation.earlierBeforeLater =
+          keyLess(explanation.earlierKey, explanation.laterKey);
+    }
+    return explanation;
+  }
+
+  explanation.chain = graph.shortestLoadOrderPath(earlier, later);
+  if (!explanation.chain.isEmpty()) {
+    explanation.kind = OrderExplanationKind::kConstraintChain;
+    explanation.earlierBeforeLater = true;
+    return explanation;
+  }
+
+  explanation.kind = OrderExplanationKind::kTieBreak;
+  explanation.earlierBeforeLater =
+      keyLess(explanation.earlierKey, explanation.laterKey);
+  return explanation;
 }
 
 }  // namespace px::modrim::checker

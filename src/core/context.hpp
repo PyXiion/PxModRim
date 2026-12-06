@@ -24,6 +24,7 @@ class DiagnosticsService;
 class DownloadManager;
 class ModService;
 class SortService;
+struct SortPreview;
 
 namespace services {
 class GameLauncher;
@@ -70,6 +71,9 @@ class CoreContext {
   // inputs changed while its worker ran is discarded, leaving the current
   // order untouched.
   QCoro::Task<AutoSortResult> autoSort();
+  // Applies a preview produced by SortService::previewAutoSort(). A preview
+  // whose base revision is no longer current is discarded.
+  AutoSortResult applySortPreview(const SortPreview& preview);
   // Replaces the live config and refreshes derived values (game version).
   void updateConfig(AppConfig cfg);
   // Rebuilds the providers for new paths.

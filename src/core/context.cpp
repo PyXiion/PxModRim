@@ -151,6 +151,31 @@ QCoro::Task<AutoSortResult> CoreContext::autoSort() {
       .count = count, .elapsedMs = elapsedMs, .stale = false};
 }
 
+AutoSortResult CoreContext::applySortPreview(const SortPreview& preview) {
+  if (m_sortInputsRevision != preview.baseRevision) {
+    spdlog::warn("Sort preview discarded: the mod list changed since preview");
+    return AutoSortResult{.count = 0, .elapsedMs = 0.0, .stale = true};
+  }
+
+  const QSet<QString> oldSet(m_activeUuids.cbegin(), m_activeUuids.cend());
+  const QSet<QString> newSet(preview.afterUuids.cbegin(),
+                             preview.afterUuids.cend());
+  const bool membershipChanged = oldSet != newSet;
+
+  m_activeUuids = preview.afterUuids;
+  if (membershipChanged) {
+    m_diagnosticsService->rebuild();
+  } else {
+    m_diagnosticsService->reorder(m_activeUuids);
+  }
+  invalidateSortInputs();
+  m_activeStateChanged.notify(m_activeUuids);
+
+  const int count = static_cast<int>(m_activeUuids.size());
+  spdlog::info("auto-sort preview: applied {} mods", count);
+  return AutoSortResult{.count = count, .elapsedMs = 0.0, .stale = false};
+}
+
 void CoreContext::updateConfig(AppConfig cfg) {
   m_cfg = std::move(cfg);
   refreshGameVersion();

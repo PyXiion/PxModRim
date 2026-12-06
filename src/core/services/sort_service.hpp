@@ -10,11 +10,22 @@
 
 #include "core/models/metadata/structures.hpp"
 #include "core/sort/config.hpp"
+#include "core/sort/tiers.hpp"
 
 namespace px::modrim {
 
 class CoreContext;
 class DiagnosticsService;
+
+// Result of a dry-run sort: the order and analysis that would be applied, plus
+// the state it was computed from. Nothing in the context is changed.
+struct SortPreview {
+  quint64 baseRevision = 0;
+  QStringList beforeUuids;
+  QStringList addedDependencyUuids;
+  QStringList afterUuids;
+  sort::SortAnalysis analysis;
+};
 
 class SortService {
  public:
@@ -25,6 +36,11 @@ class SortService {
   // to their uuids in that order, or to nullopt when any input changed while
   // the worker ran, so a stale order never overwrites newer state.
   QCoro::Task<std::optional<QStringList>> sortActiveMods();
+
+  // Computes the order auto-sort would settle on, including missing
+  // dependencies it would enable, without touching the context or the
+  // diagnostics service. Nullopt when the inputs changed while it ran.
+  std::optional<SortPreview> previewAutoSort();
 
   // Uuids of inactive mods that the active mods need and that are not already
   // covered.

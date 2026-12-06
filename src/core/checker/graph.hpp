@@ -32,11 +32,19 @@ struct ConstraintEdge {
   PackageId target;
   EdgeType type;
   EdgeOrigin origin;
+  // The declared package id when `target` was resolved to an active
+  // alternative package id.
+  std::optional<PackageId> originalTarget;
 
   bool operator==(const ConstraintEdge&) const = default;
 
   friend size_t qHash(const ConstraintEdge& edge, size_t seed = 0) noexcept {
-    return qHashMulti(seed, edge.source, edge.target, edge.type, edge.origin);
+    size_t hash =
+        qHashMulti(seed, edge.source, edge.target, edge.type, edge.origin);
+    if (edge.originalTarget) {
+      hash = qHash(*edge.originalTarget, hash);
+    }
+    return hash;
   }
 };
 
@@ -71,6 +79,13 @@ class ConstraintGraph {
 
   // Replaces the mod ordering without touching edges.
   void updateOrder(const QList<PackageId>& orderedPids);
+
+  // Shortest chain of load-order constraints that forces `earlier` to load
+  // before `later`: dependency and load-after edges are traversed
+  // target -> source, load-before edges source -> target. Incompatibilities
+  // and alternatives never constrain the order. Empty when unreachable.
+  QList<ConstraintEdge> shortestLoadOrderPath(const PackageId& earlier,
+                                              const PackageId& later) const;
 
   // Strongly connected components that contain a dependency or load-after
   // cycle. Members are sorted by load index. Cached until the edges change.

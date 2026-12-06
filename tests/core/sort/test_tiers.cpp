@@ -6,11 +6,13 @@
 
 #include "core/sort/tiers.hpp"
 
+using px::modrim::sort::analyzeTiers;
 using px::modrim::sort::assignTiers;
 using px::modrim::sort::PackageGraph;
 using px::modrim::sort::PackageId;
 using px::modrim::sort::Tier;
 using px::modrim::sort::TierConfig;
+using px::modrim::sort::TierReason;
 
 namespace {
 
@@ -90,4 +92,126 @@ TEST_CASE("assign_tiers never returns ids outside the canonical set") {
   CHECK(tiers.size() == 1);
   CHECK_FALSE(tiers.contains(pid(QStringLiteral("ghost"))));
   CHECK(tiers.value(pid(QStringLiteral("a"))) == Tier::kTier2);
+}
+
+TEST_CASE("analyze_tiers records the winning reason and anchor") {
+  PackageGraph deps;
+  addEdge(deps, QStringLiteral("root0"), QStringLiteral("dep0"));
+  PackageGraph revDeps;
+  addEdge(revDeps, QStringLiteral("late"), QStringLiteral("lateDependent"));
+  const QSet<PackageId> canonical{
+      pid(QStringLiteral("root0")), pid(QStringLiteral("dep0")),
+      pid(QStringLiteral("late")), pid(QStringLiteral("lateDependent")),
+      pid(QStringLiteral("plain"))};
+  TierConfig config;
+  config.tier_0 = {pid(QStringLiteral("root0"))};
+
+  const auto analysis =
+      analyzeTiers(canonical, deps, revDeps, {},
+                   QSet<PackageId>{pid(QStringLiteral("late"))}, config);
+
+  const auto root0 = analysis.assignments.value(pid(QStringLiteral("root0")));
+  CHECK(root0.tier == Tier::kTier0);
+  CHECK(root0.reason == TierReason::kTierConfig);
+  CHECK_FALSE(root0.anchor.has_value());
+
+  const auto dep0 = analysis.assignments.value(pid(QStringLiteral("dep0")));
+  CHECK(dep0.tier == Tier::kTier0);
+  CHECK(dep0.reason == TierReason::kPulledByDependency);
+  CHECK(dep0.anchor == pid(QStringLiteral("root0")));
+
+  const auto late = analysis.assignments.value(pid(QStringLiteral("late")));
+  CHECK(late.tier == Tier::kTier3);
+  CHECK(late.reason == TierReason::kCommunityLoadLast);
+  CHECK_FALSE(late.anchor.has_value());
+
+  const auto lateDependent =
+      analysis.assignments.value(pid(QStringLiteral("lateDependent")));
+  CHECK(lateDependent.tier == Tier::kTier3);
+  CHECK(lateDependent.reason == TierReason::kPushedByDependent);
+  CHECK(lateDependent.anchor == pid(QStringLiteral("late")));
+
+  const auto plain = analysis.assignments.value(pid(QStringLiteral("plain")));
+  CHECK(plain.tier == Tier::kTier2);
+  CHECK(plain.reason == TierReason::kDefault);
+  CHECK_FALSE(plain.anchor.has_value());
+
+  CHECK(analysis.keys.value(pid(QStringLiteral("root0"))).priority == 0);
+  CHECK(analysis.keys.value(pid(QStringLiteral("dep0"))).priority == 1);
+  CHECK(analysis.keys.value(pid(QStringLiteral("plain"))).pid ==
+        pid(QStringLiteral("plain")));
+  CHECK_FALSE(analysis.inCycleFallback);
+  CHECK(analysis.cycleFallback.isEmpty());
+}
+
+TEST_CASE("analyze_tiers keeps the reason of the final winning pass") {
+  PackageGraph deps;
+  addEdge(deps, QStringLiteral("root0"), QStringLiteral("lateDependent"));
+  PackageGraph revDeps;
+  addEdge(revDeps, QStringLiteral("late"), QStringLiteral("lateDependent"));
+  const QSet<PackageId> canonical{pid(QStringLiteral("root0")),
+                                  pid(QStringLiteral("late")),
+                                  pid(QStringLiteral("lateDependent"))};
+  TierConfig config;
+  config.tier_0 = {pid(QStringLiteral("root0"))};
+  config.tier_3 = {pid(QStringLiteral("late"))};
+
+  const auto analysis =
+      analyzeTiers(canonical, deps, revDeps, {},
+                   QSet<PackageId>{pid(QStringLiteral("late"))}, config);
+
+  const auto late = analysis.assignments.value(pid(QStringLiteral("late")));
+  CHECK(late.tier == Tier::kTier3);
+  CHECK(late.reason == TierReason::kTierConfig);
+  CHECK_FALSE(late.anchor.has_value());
+
+  const auto lateDependent =
+      analysis.assignments.value(pid(QStringLiteral("lateDependent")));
+  CHECK(lateDependent.tier == Tier::kTier0);
+  CHECK(lateDependent.reason == TierReason::kPulledByDependency);
+  CHECK(lateDependent.anchor == pid(QStringLiteral("root0")));
+}
+
+TEST_CASE("analyze_tiers distinguishes configured and community tier 1") {
+  PackageGraph deps;
+  addEdge(deps, QStringLiteral("configured"), QStringLiteral("configuredDep"));
+  addEdge(deps, QStringLiteral("loadFirst"), QStringLiteral("loadFirstDep"));
+  const QSet<PackageId> canonical{
+      pid(QStringLiteral("configured")), pid(QStringLiteral("configuredDep")),
+      pid(QStringLiteral("loadFirst")), pid(QStringLiteral("loadFirstDep")),
+      pid(QStringLiteral("late"))};
+  TierConfig config;
+  config.tier_1 = {pid(QStringLiteral("configured"))};
+
+  const auto analysis =
+      analyzeTiers(canonical, deps, {},
+                   QSet<PackageId>{pid(QStringLiteral("loadFirst")),
+                                   pid(QStringLiteral("late"))},
+                   QSet<PackageId>{pid(QStringLiteral("late"))}, config);
+
+  const auto configured =
+      analysis.assignments.value(pid(QStringLiteral("configured")));
+  CHECK(configured.tier == Tier::kTier1);
+  CHECK(configured.reason == TierReason::kTierConfig);
+
+  const auto configuredDep =
+      analysis.assignments.value(pid(QStringLiteral("configuredDep")));
+  CHECK(configuredDep.tier == Tier::kTier1);
+  CHECK(configuredDep.reason == TierReason::kPulledByDependency);
+  CHECK(configuredDep.anchor == pid(QStringLiteral("configured")));
+
+  const auto loadFirst =
+      analysis.assignments.value(pid(QStringLiteral("loadFirst")));
+  CHECK(loadFirst.tier == Tier::kTier1);
+  CHECK(loadFirst.reason == TierReason::kCommunityLoadFirst);
+
+  const auto loadFirstDep =
+      analysis.assignments.value(pid(QStringLiteral("loadFirstDep")));
+  CHECK(loadFirstDep.tier == Tier::kTier1);
+  CHECK(loadFirstDep.reason == TierReason::kPulledByDependency);
+  CHECK(loadFirstDep.anchor == pid(QStringLiteral("loadFirst")));
+
+  const auto late = analysis.assignments.value(pid(QStringLiteral("late")));
+  CHECK(late.tier == Tier::kTier3);
+  CHECK(late.reason == TierReason::kCommunityLoadLast);
 }

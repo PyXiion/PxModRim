@@ -3,6 +3,7 @@
 #include <QSet>
 #include <QString>
 #include <memory>
+#include <optional>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -426,13 +427,18 @@ TEST_CASE(
   g.build({{aPid, a}}, {aPid}, graphSettings, &communityRules);
 
   const QSet<ConstraintEdge> expected{
-      {aPid, external, EdgeType::kDependency, EdgeOrigin::kAboutXml},
-      {aPid, external, EdgeType::kLoadAfter, EdgeOrigin::kAboutXml},
-      {aPid, external, EdgeType::kLoadAfter, EdgeOrigin::kCommunityRules},
-      {aPid, external, EdgeType::kLoadBefore, EdgeOrigin::kAboutXml},
-      {aPid, external, EdgeType::kIncompatibility, EdgeOrigin::kAboutXml},
+      {aPid, external, EdgeType::kDependency, EdgeOrigin::kAboutXml,
+       std::nullopt},
+      {aPid, external, EdgeType::kLoadAfter, EdgeOrigin::kAboutXml,
+       std::nullopt},
+      {aPid, external, EdgeType::kLoadAfter, EdgeOrigin::kCommunityRules,
+       std::nullopt},
+      {aPid, external, EdgeType::kLoadBefore, EdgeOrigin::kAboutXml,
+       std::nullopt},
+      {aPid, external, EdgeType::kIncompatibility, EdgeOrigin::kAboutXml,
+       std::nullopt},
       {aPid, PackageId(QStringLiteral("mod.alternative")),
-       EdgeType::kAlternative, EdgeOrigin::kAboutXml},
+       EdgeType::kAlternative, EdgeOrigin::kAboutXml, std::nullopt},
   };
   const auto outgoing = g.outgoing(aPid);
   CHECK(outgoing.size() == static_cast<std::size_t>(expected.size()));
@@ -521,4 +527,81 @@ TEST_CASE("ConstraintGraph rebuild and reorder preserve copied snapshots") {
   CHECK(snapshot.incoming(bPid).size() == 1);
   CHECK(snapshot.nodes().contains(aPid));
   CHECK(snapshot.nodes().contains(bPid));
+}
+
+TEST_CASE("ConstraintGraph records declared targets resolved to alternatives") {
+  const PackageId consumerPid(QStringLiteral("mod.consumer"));
+  const PackageId primaryPid(QStringLiteral("mod.primary"));
+  const PackageId alternativePid(QStringLiteral("mod.alternative"));
+  auto consumer = makeMod(consumerPid.str());
+  DependencyMod dependency;
+  dependency.packageId = primaryPid;
+  dependency.alternativePackageIds.add(alternativePid.str());
+  consumer->aboutRules.dependencies.append(dependency);
+  consumer->aboutRules.loadAfter.add(primaryPid.str());
+  sort::CommunityRule rule;
+  rule.packageId = consumerPid;
+  rule.loadBefore.add(primaryPid.str());
+  const sort::CommunityRules communityRules{{consumerPid, rule}};
+  auto graphSettings = settings(true);
+  graphSettings.use_community_rules = true;
+
+  ConstraintGraph g;
+  g.build({{consumerPid, consumer},
+           {alternativePid, makeMod(alternativePid.str())}},
+          {consumerPid, alternativePid}, graphSettings, &communityRules);
+
+  const auto dependencyEdges =
+      g.edgesOfType(consumerPid, EdgeType::kDependency);
+  REQUIRE(dependencyEdges.size() == 1);
+  CHECK(dependencyEdges.front().target == alternativePid);
+  CHECK(dependencyEdges.front().originalTarget == primaryPid);
+
+  const auto aboutLoadAfter = g.edgesOfType(consumerPid, EdgeType::kLoadAfter);
+  REQUIRE(aboutLoadAfter.size() == 1);
+  CHECK(aboutLoadAfter.front().target == alternativePid);
+  CHECK(aboutLoadAfter.front().originalTarget == primaryPid);
+
+  const auto communityLoadBefore =
+      g.edgesOfType(consumerPid, EdgeType::kLoadBefore);
+  REQUIRE(communityLoadBefore.size() == 1);
+  CHECK(communityLoadBefore.front().target == alternativePid);
+  CHECK(communityLoadBefore.front().originalTarget == primaryPid);
+
+  const auto alternatives = g.edgesOfType(consumerPid, EdgeType::kAlternative);
+  REQUIRE(alternatives.size() == 1);
+  CHECK(alternatives.front().target == alternativePid);
+  CHECK_FALSE(alternatives.front().originalTarget.has_value());
+
+  g.build({{consumerPid, consumer},
+           {primaryPid, makeMod(primaryPid.str())},
+           {alternativePid, makeMod(alternativePid.str())}},
+          {consumerPid, primaryPid, alternativePid}, graphSettings,
+          &communityRules);
+  const auto resolvedPrimary =
+      g.edgesOfType(consumerPid, EdgeType::kDependency);
+  REQUIRE(resolvedPrimary.size() == 1);
+  CHECK(resolvedPrimary.front().target == primaryPid);
+  CHECK_FALSE(resolvedPrimary.front().originalTarget.has_value());
+
+  graphSettings.use_alternative_package_ids = false;
+  g.build({{consumerPid, consumer},
+           {alternativePid, makeMod(alternativePid.str())}},
+          {consumerPid, alternativePid}, graphSettings, &communityRules);
+  const auto unresolved = g.edgesOfType(consumerPid, EdgeType::kDependency);
+  REQUIRE(unresolved.size() == 1);
+  CHECK(unresolved.front().target == primaryPid);
+  CHECK_FALSE(unresolved.front().originalTarget.has_value());
+}
+
+TEST_CASE("ConstraintEdge equality and hashing include the original target") {
+  const PackageId source(QStringLiteral("mod.source"));
+  const PackageId target(QStringLiteral("mod.target"));
+  const PackageId original(QStringLiteral("mod.original"));
+  const ConstraintEdge resolved{source, target, EdgeType::kDependency,
+                                EdgeOrigin::kAboutXml, original};
+  const ConstraintEdge plain{source, target, EdgeType::kDependency,
+                             EdgeOrigin::kAboutXml, std::nullopt};
+  CHECK(resolved != plain);
+  CHECK(QSet<ConstraintEdge>{resolved, plain}.size() == 2);
 }

@@ -113,10 +113,17 @@ void ConstraintGraph::build(const QHash<PackageId, AboutXmlModPtr>& activeMods,
 
   for (auto* adjacency : {&m_outgoing, &m_incoming}) {
     for (auto& edges : *adjacency) {
-      std::ranges::sort(edges, {}, [](const ConstraintEdge& edge) {
-        return std::tie(edge.type, edge.source.str(), edge.target.str(),
-                        edge.origin);
-      });
+      std::ranges::sort(
+          edges, [](const ConstraintEdge& a, const ConstraintEdge& b) {
+            const QString aOriginal =
+                a.originalTarget ? a.originalTarget->str() : QString();
+            const QString bOriginal =
+                b.originalTarget ? b.originalTarget->str() : QString();
+            return std::tie(a.type, a.source.str(), a.target.str(), a.origin,
+                            aOriginal) < std::tie(b.type, b.source.str(),
+                                                  b.target.str(), b.origin,
+                                                  bOriginal);
+          });
       const auto duplicates = std::ranges::unique(edges);
       edges.erase(duplicates.begin(), duplicates.end());
     }
@@ -126,6 +133,75 @@ void ConstraintGraph::build(const QHash<PackageId, AboutXmlModPtr>& activeMods,
 void ConstraintGraph::updateOrder(const QList<PackageId>& orderedPids) {
   m_orderedPids = orderedPids;
   rebuildIndex();
+}
+
+QList<ConstraintEdge> ConstraintGraph::shortestLoadOrderPath(
+    const PackageId& earlier, const PackageId& later) const {
+  if (earlier == later) {
+    return {};
+  }
+
+  QHash<PackageId, QList<ConstraintEdge>> adjacency;
+  for (const PackageId& pid : m_nodes) {
+    for (const ConstraintEdge& edge : outgoing(pid)) {
+      switch (edge.type) {
+        case EdgeType::kDependency:
+        case EdgeType::kLoadAfter:
+          adjacency[edge.target].append(edge);
+          break;
+        case EdgeType::kLoadBefore:
+          adjacency[edge.source].append(edge);
+          break;
+        case EdgeType::kIncompatibility:
+        case EdgeType::kAlternative:
+          break;
+      }
+    }
+  }
+  for (auto& edges : adjacency) {
+    std::ranges::sort(
+        edges, [](const ConstraintEdge& a, const ConstraintEdge& b) {
+          const QString aOriginal =
+              a.originalTarget ? a.originalTarget->str() : QString();
+          const QString bOriginal =
+              b.originalTarget ? b.originalTarget->str() : QString();
+          return std::tie(a.type, a.source.str(), a.target.str(), a.origin,
+                          aOriginal) < std::tie(b.type, b.source.str(),
+                                                b.target.str(), b.origin,
+                                                bOriginal);
+        });
+  }
+
+  struct Step {
+    PackageId from;
+    ConstraintEdge edge;
+  };
+  QHash<PackageId, Step> cameFrom;
+  QSet<PackageId> visited{earlier};
+  QList<PackageId> queue{earlier};
+  for (qsizetype head = 0; head < queue.size(); ++head) {
+    const PackageId current = queue[head];
+    for (const ConstraintEdge& edge : adjacency.value(current)) {
+      const PackageId next =
+          edge.type == EdgeType::kLoadBefore ? edge.target : edge.source;
+      if (visited.contains(next)) {
+        continue;
+      }
+      cameFrom.insert(next, Step{current, edge});
+      if (next == later) {
+        QList<ConstraintEdge> path;
+        for (PackageId node = later; node != earlier;) {
+          const Step step = cameFrom.value(node);
+          path.prepend(step.edge);
+          node = step.from;
+        }
+        return path;
+      }
+      visited.insert(next);
+      queue.append(next);
+    }
+  }
+  return {};
 }
 
 void ConstraintGraph::rebuildIndex() {
@@ -254,12 +330,15 @@ void ConstraintGraph::addEdges(const PackageId& source, const Targets& targets,
   QList<ConstraintEdge>* outEdges = nullptr;
   for (const PackageId& rawTarget : targets) {
     const PackageId target = alternatives.value(rawTarget, rawTarget);
+    const std::optional<PackageId> originalTarget =
+        target == rawTarget ? std::nullopt
+                            : std::optional<PackageId>(rawTarget);
     if (outEdges == nullptr) {
       m_nodes.insert(source);
       outEdges = &m_outgoing[source];
     }
     m_nodes.insert(target);
-    const ConstraintEdge edge{source, target, type, origin};
+    const ConstraintEdge edge{source, target, type, origin, originalTarget};
     outEdges->append(edge);
     m_incoming[target].append(edge);
   }
@@ -271,16 +350,17 @@ void ConstraintGraph::addRules(
     const QHash<PackageId, AboutXmlModPtr>& activeMods,
     bool useAlternativePackageIds) {
   for (const DependencyMod& dep : rules.dependencies) {
-    const PackageId* target = &dep.packageId;
+    Alternatives dependencyAlternatives;
     if (useAlternativePackageIds && !activeMods.contains(dep.packageId)) {
       for (const PackageId& alternativePid : dep.alternativePackageIds) {
         if (activeMods.contains(alternativePid)) {
-          target = &alternativePid;
+          dependencyAlternatives.insert(dep.packageId, alternativePid);
           break;
         }
       }
     }
-    addEdges(pid, std::array{*target}, EdgeType::kDependency, origin, {});
+    addEdges(pid, std::array{dep.packageId}, EdgeType::kDependency, origin,
+             dependencyAlternatives);
     addEdges(pid, dep.alternativePackageIds, EdgeType::kAlternative, origin,
              {});
   }
