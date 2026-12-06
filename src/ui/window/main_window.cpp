@@ -8,7 +8,6 @@
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
-#include <QIcon>
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QLineEdit>
@@ -117,7 +116,6 @@ MainWindow::MainWindow(AppContext& app, QWidget* parent)
       m_savedActive(m_ctx.loadedActiveUuids()),
       m_updates(appVersion(), m_ctx.network()) {
   setWindowTitle(QStringLiteral("PxModRim[*]"));
-  setWindowIcon(QIcon(QStringLiteral(":/qt/qml/PxModRim/assets/logo.svg")));
   setWindowFlags(Qt::Window | Qt::FramelessWindowHint |
                  Qt::WindowMinimizeButtonHint | Qt::WindowMaximizeButtonHint |
                  Qt::WindowCloseButtonHint);
@@ -137,8 +135,6 @@ MainWindow::MainWindow(AppContext& app, QWidget* parent)
       m_ctx.downloads().available(), this);
   auto* header = new HeaderPanel(*m_headerController, m_engine, this);
   setupActions();
-  m_menu = new MenuBar(m_actions, this);
-  m_menu->hide();
   connect(m_headerController, &HeaderController::refreshRequested, this,
           [this] { reloadMods(); });
   connect(m_headerController, &HeaderController::sortRequested, this,
@@ -172,11 +168,10 @@ MainWindow::MainWindow(AppContext& app, QWidget* parent)
 
   auto* outer = new QWidget(this);
   outer->setObjectName(QStringLiteral("outerContainer"));
-  auto* layout = new QVBoxLayout(outer);
-  layout->setContentsMargins(0, 0, 0, 0);
-  layout->setSpacing(0);
-  layout->addWidget(header);
-  layout->addWidget(m_menu);
+  m_outerLayout = new QVBoxLayout(outer);
+  m_outerLayout->setContentsMargins(0, 0, 0, 0);
+  m_outerLayout->setSpacing(0);
+  m_outerLayout->addWidget(header);
   QVariantList tabs;
   for (const auto& view : m_app.railViews()) {
     tabs.append(QVariantMap{{"viewId", QString(view.meta.viewId)},
@@ -217,26 +212,12 @@ MainWindow::MainWindow(AppContext& app, QWidget* parent)
               if (spec.key == key) m_actions.at(spec.id)->trigger();
           });
   connect(m_splitter, &QSplitter::splitterMoved, this, [this] { snapRail(); });
-  for (const auto& spec : m_app.railViews()) {
-    auto* view = spec.create(m_ctx, m_engine, m_stack, m_app);
-    m_views.push_back(view);
-    m_stack->addWidget(view);
-    if (spec.meta.viewId == QLatin1StringView("mods"))
-      m_modsView = qobject_cast<ModsViewPanel*>(view);
+  const auto& railSpecs = m_app.railViews();
+  m_views.assign(railSpecs.size(), nullptr);
+  for (std::size_t i = 0; i < railSpecs.size(); ++i) {
+    m_stack->addWidget(new QWidget(m_stack));
   }
-  if (m_modsView) {
-    m_selection =
-        std::make_unique<ModSelectionPresenter>(m_ctx, *m_modsView->modInfo);
-    connect(m_modsView, &ModsViewPanel::entrySelected, this,
-            [this](const view::SidebarEntry& entry) {
-              m_modsView->applySidebarEntry(entry);
-            });
-    connect(m_modsView, &ModsViewPanel::modSelected, this,
-            [this](const QString& uuid) { selectMod(uuid); });
-    connect(m_modsView->modInfo, &ModInfoPanel::modRequested, this,
-            [this](const QString& uuid) { requestMod(uuid); });
-  }
-  layout->addWidget(m_splitter, 1);
+  m_outerLayout->addWidget(m_splitter, 1);
   setCentralWidget(outer);
   m_toasts = new ToastManager(outer);
   m_toasts->resizeToParent();
@@ -264,6 +245,17 @@ MainWindow::MainWindow(AppContext& app, QWidget* parent)
   auto& downloads = m_ctx.downloads();
   if (downloads.available()) {
     m_downloadBusyConnection = downloads.busyChanged.connect([this](bool busy) {
+      // busyChanged precedes batchStarted, and the lazy downloads view only
+      // sees the batch by being subscribed before it starts.
+      if (busy) {
+        const auto& specs = m_app.railViews();
+        for (std::size_t i = 0; i < specs.size(); ++i) {
+          if (specs[i].meta.listsDownloads) {
+            ensureView(static_cast<int>(i));
+            break;
+          }
+        }
+      }
       m_headerController->setDownloadsBusy(busy);
       m_actions.at(ActionId::kUpdateMods)->setEnabled(!busy);
       if (busy)
@@ -286,6 +278,7 @@ MainWindow::MainWindow(AppContext& app, QWidget* parent)
   }
   qApp->installEventFilter(this);
   if (!m_views.empty()) showView(0);
+  m_shown = true;
   refreshUnsavedState();
   const QRect available = screen()->availableGeometry();
   const QRect centred(available.center() - QPoint(700, 425), QSize(1400, 850));
@@ -371,6 +364,44 @@ void MainWindow::requestRestart() {
   close();
 }
 
+void MainWindow::ensureMenuBar() {
+  if (m_menu) return;
+  m_menu = new MenuBar(m_actions, this);
+  m_menu->hide();
+  m_outerLayout->insertWidget(1, m_menu);
+}
+
+RailView* MainWindow::ensureView(int index) {
+  if (index < 0 || index >= static_cast<int>(m_views.size())) return nullptr;
+  if (m_views[index]) return m_views[index];
+  const auto& spec = m_app.railViews()[index];
+  auto* view = spec.create(m_ctx, m_engine, m_stack, m_app);
+  m_views[index] = view;
+  const int current = m_stack->currentIndex();
+  auto* placeholder = m_stack->widget(index);
+  m_stack->insertWidget(index, view);
+  m_stack->removeWidget(placeholder);
+  delete placeholder;
+  if (current >= 0) m_stack->setCurrentIndex(current);
+  if (spec.meta.viewId == QLatin1StringView("mods")) {
+    m_modsView = qobject_cast<ModsViewPanel*>(view);
+    if (m_modsView) {
+      m_selection =
+          std::make_unique<ModSelectionPresenter>(m_ctx, *m_modsView->modInfo);
+      connect(m_modsView, &ModsViewPanel::entrySelected, this,
+              [this](const view::SidebarEntry& entry) {
+                m_modsView->applySidebarEntry(entry);
+              });
+      connect(m_modsView, &ModsViewPanel::modSelected, this,
+              [this](const QString& uuid) { selectMod(uuid); });
+      connect(m_modsView->modInfo, &ModInfoPanel::modRequested, this,
+              [this](const QString& uuid) { requestMod(uuid); });
+      if (!m_selectedUuid.isEmpty()) selectMod(m_selectedUuid);
+    }
+  }
+  return view;
+}
+
 void MainWindow::openRoute(const QString& url) {
   const auto route = parseRoute(url);
   if (!route) return;
@@ -382,7 +413,7 @@ void MainWindow::openRoute(const QString& url) {
   for (std::size_t i = 0; i < m_views.size(); ++i) {
     if (route->viewId == specs[i].meta.viewId) {
       showView(static_cast<int>(i));
-      m_views[i]->openRoute(route->path);
+      if (m_views[i]) m_views[i]->openRoute(route->path);
       return;
     }
   }
@@ -394,17 +425,19 @@ void MainWindow::selectView(int index) {
 }
 
 void MainWindow::showView(int index) {
+  ensureView(index);
   m_rail->setCurrent(index);
   m_stack->setCurrentIndex(index);
   m_headerController->setDownloadsProgressShown(
       !m_app.railViews()[index].meta.listsDownloads);
-  preloadView(index - 1);
-  preloadView(index + 1);
+  if (m_shown) {
+    preloadView(index - 1);
+    preloadView(index + 1);
+  }
 }
 
 void MainWindow::preloadView(int index) {
-  if (index >= 0 && index < static_cast<int>(m_views.size()))
-    m_views[index]->preload();
+  if (auto* view = ensureView(index)) view->preload();
 }
 
 void MainWindow::cycleView(int direction) {
@@ -427,10 +460,20 @@ void MainWindow::focusSearch() {
                      ? m_stack->currentWidget()->findChild<QLineEdit*>(
                            QStringLiteral("searchInput"))
                      : nullptr;
-  if (search)
+  if (search) {
     search->setFocus();
-  else if (m_modsView)
-    m_modsView->modList->searchInput->setFocus();
+    return;
+  }
+  if (!m_modsView) {
+    const auto& specs = m_app.railViews();
+    for (std::size_t i = 0; i < specs.size(); ++i) {
+      if (specs[i].meta.viewId == QLatin1StringView("mods")) {
+        ensureView(static_cast<int>(i));
+        break;
+      }
+    }
+  }
+  if (m_modsView) m_modsView->modList->searchInput->setFocus();
 }
 
 void MainWindow::savePrefs() {
@@ -466,11 +509,12 @@ bool MainWindow::eventFilter(QObject* object, QEvent* event) {
     if (widget && widget->window() == this) {
       const int key = static_cast<QKeyEvent*>(event)->key();
       if (key == Qt::Key_Alt) {
+        ensureMenuBar();
         m_menu->setVisible(!m_menu->isVisible());
         if (m_menu->isVisible()) m_menu->setFocus();
         return true;
       }
-      if (key == Qt::Key_Escape && m_menu->isVisible()) {
+      if (key == Qt::Key_Escape && m_menu && m_menu->isVisible()) {
         m_menu->hide();
         return true;
       }
@@ -489,7 +533,9 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     return;
   }
   m_closing = true;
-  for (auto* view : m_views) view->teardown();
+  for (auto* view : m_views) {
+    if (view) view->teardown();
+  }
   event->accept();
   if (m_quit) m_quit();
 }

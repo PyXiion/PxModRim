@@ -120,6 +120,7 @@ class OrganizerViewPanel final : public BaseViewPanel {
   QCoro::Task<void> performDrop(QModelIndex, QModelIndex);
   void modMenu();
   void folderMenu(const TreeNode&);
+  void ensureRulesDialog();
 
   organizer::OrganizerService& m_service;
   ModTreeModel* m_model;
@@ -127,8 +128,8 @@ class OrganizerViewPanel final : public BaseViewPanel {
   ModInfoPanel* m_info;
   std::unique_ptr<ModSelectionPresenter> m_selection;
   QQuickWidget* m_qml;
-  QQuickWidget* m_rulesQml;
-  QDialog* m_rulesDialog;
+  QQuickWidget* m_rulesQml = nullptr;
+  QDialog* m_rulesDialog = nullptr;
   QLineEdit* m_search;
   QLabel* m_status;
   QLabel* m_selectionLabel;

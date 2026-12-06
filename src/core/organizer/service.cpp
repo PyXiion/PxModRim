@@ -64,7 +64,31 @@ const QStringList& OrganizerService::activeUuids() const {
   return m_activeUuidsFn();
 }
 
+void OrganizerService::setup(CoreContext& ctx) {
+  // Without a game path there is no startup mod load to overlap; reading the
+  // database now would only open it before init needs it.
+  if (ctx.config().paths.game.empty()) {
+    return;
+  }
+  if (!m_prefetch && !m_state) {
+    m_prefetch = m_db.load();
+  }
+}
+
 QCoro::Task<void> OrganizerService::init() {
+  if (m_prefetch) {
+    auto prefetched = std::move(*m_prefetch);
+    m_prefetch.reset();
+    auto loaded = co_await std::move(prefetched);
+    if (!loaded) {
+      spdlog::error("Cannot load organizer state: {}",
+                    loaded.error().message.toStdString());
+      co_return;
+    }
+    m_state = std::move(*loaded);
+    changed.notify({});
+    co_return;
+  }
   if (auto loaded = co_await commit(); !loaded) {
     // Plugin::init cannot report failure, so the service stays not ready and
     // says why.
@@ -75,7 +99,14 @@ QCoro::Task<void> OrganizerService::init() {
 
 QCoro::Task<void> OrganizerService::init(CoreContext&) { co_await init(); }
 
-QCoro::Task<void> OrganizerService::shutdown() { co_await m_db.close(); }
+QCoro::Task<void> OrganizerService::shutdown() {
+  if (m_prefetch) {
+    auto prefetched = std::move(*m_prefetch);
+    m_prefetch.reset();
+    (void)co_await std::move(prefetched);
+  }
+  co_await m_db.close();
+}
 
 bool OrganizerService::ready() const noexcept { return m_state.has_value(); }
 

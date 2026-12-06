@@ -16,6 +16,7 @@ SidebarPanel::SidebarPanel(CoreContext& ctx, QQmlEngine* engine,
   m_sidebarConnection =
       m_ctx.diagnosticsService().sidebarEntriesChanged.connect(
           [this](const auto& entries) { setEntries(entries); });
+  setEntries(m_ctx.diagnosticsService().sidebarEntries());
 }
 SidebarPanel::~SidebarPanel() {
   m_ctx.diagnosticsService().sidebarEntriesChanged.disconnect(

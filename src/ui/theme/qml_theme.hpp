@@ -54,8 +54,9 @@ class Theme : public QObject {
   Q_PROPERTY(QString overlay READ overlay CONSTANT)
   Q_PROPERTY(int railCollapseWidth READ railCollapseWidth CONSTANT)
 
+  // The four bundled logo resources; Header.qml loads them directly.
   Q_PROPERTY(QStringList logoVariants READ logoVariants CONSTANT)
-  Q_PROPERTY(QString logoFileDataUri READ logoFileDataUri CONSTANT)
+  Q_PROPERTY(QString logoSource READ logoSource CONSTANT)
 
  public:
   // Picks one of the four logo variants at random, as the legacy Theme did.
@@ -104,11 +105,11 @@ class Theme : public QObject {
   int railCollapseWidth() const;
 
   QStringList logoVariants() const;
-  QString logoFileDataUri() const;
+  QString logoSource() const;
 
  private:
   QStringList m_logoVariants;
-  QString m_logoDataUri;
+  QString m_logoSource;
 };
 
 }  // namespace px::modrim

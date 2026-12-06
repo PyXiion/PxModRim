@@ -1,11 +1,22 @@
 #include <QAction>
+#include <QCoreApplication>
 #include <QKeySequence>
 #include <QMainWindow>
 #include <QMenu>
+#include <QQmlContext>
+#include <QQmlEngine>
+#include <QQuickItem>
+#include <QQuickWidget>
+#include <QTest>
+#include <memory>
 #include <set>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "ui/components/header_controller.hpp"
+#include "ui/components/header_panel.hpp"
+#include "ui/components/svg_provider.hpp"
+#include "ui/theme/qml_theme.hpp"
 #include "ui/window/actions.hpp"
 #include "ui/window/menu_bar.hpp"
 
@@ -56,4 +67,57 @@ TEST_CASE("Hidden menu actions retain their window shortcuts", "[ui][window]") {
   CHECK(window.actions().contains(save));
   save->trigger();
   CHECK(triggered);
+}
+
+TEST_CASE("Header creates the launch strategy menu on first open",
+          "[ui][window]") {
+  std::unique_ptr<QQmlEngine> engine{
+      px::modrim::createQmlEngine(QCoreApplication::instance())};
+  engine->rootContext()->setContextProperty(
+      QStringLiteral("Theme"), new px::modrim::Theme(engine.get()));
+  px::modrim::HeaderController controller(true, 0, QStringLiteral("test"),
+                                          QVariantMap{}, false);
+  px::modrim::HeaderPanel panel(controller, engine.get());
+  panel.resize(900, 80);
+  panel.show();
+  REQUIRE(panel.status() == QQuickWidget::Ready);
+  auto* root = panel.rootObject();
+  REQUIRE(root != nullptr);
+  auto* logo = root->findChild<QQuickItem*>(QStringLiteral("logoImage"));
+  REQUIRE(logo != nullptr);
+  QTRY_VERIFY(logo->property("status").toInt() == 1);
+
+  const auto menu = [root] {
+    return root->findChild<QObject*>(QStringLiteral("launchStrategyMenu"));
+  };
+  const auto strategy = [](QObject* popup, const QString& text) -> QQuickItem* {
+    if (!popup) return nullptr;
+    for (auto* item : popup->findChildren<QQuickItem*>())
+      if (item->property("text").toString() == text) return item;
+    return nullptr;
+  };
+
+  REQUIRE(QMetaObject::invokeMethod(root, "openStrategyMenu",
+                                    Qt::DirectConnection));
+  auto* popup = menu();
+  REQUIRE(popup != nullptr);
+  QTRY_VERIFY(popup->property("visible").toBool());
+  const auto checked = [&](const QString& text) {
+    auto* item = strategy(popup, text);
+    return item && item->property("checked").toBool();
+  };
+  QTRY_VERIFY(checked(QStringLiteral("Direct executable")));
+
+  popup->setProperty("visible", false);
+  REQUIRE(QMetaObject::invokeMethod(root, "openStrategyMenu",
+                                    Qt::DirectConnection));
+  CHECK(menu() == popup);
+  QTRY_VERIFY(popup->property("visible").toBool());
+
+  QTRY_VERIFY(strategy(popup, QStringLiteral("Steam")) != nullptr);
+  auto* steam = strategy(popup, QStringLiteral("Steam"));
+  REQUIRE(steam != nullptr);
+  REQUIRE(QMetaObject::invokeMethod(steam, "triggered", Qt::DirectConnection));
+  CHECK(controller.strategyIndex() == 1);
+  QTRY_VERIFY(checked(QStringLiteral("Steam")));
 }

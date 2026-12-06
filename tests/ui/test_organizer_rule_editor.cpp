@@ -1,6 +1,8 @@
+#include <QAction>
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QJSValue>
+#include <QLineEdit>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQuickItem>
@@ -367,6 +369,38 @@ TEST_CASE("organizer tag actions persist assignments and validated edits",
   action(QStringLiteral("deleteTag(%1)").arg(id));
   until([&] { return h.service->state().tags.isEmpty(); });
   CHECK(expect(wait(h.db.load())).tags.isEmpty());
+}
+
+TEST_CASE("organizer tag editor is created on first open", "[ui][organizer]") {
+  Harness h;
+  auto* tree =
+      h.view->findChild<QQuickWidget*>(QStringLiteral("organizerTree"));
+  REQUIRE(tree != nullptr);
+  auto* root = tree->rootObject();
+  REQUIRE(root != nullptr);
+  CHECK(root->findChild<QObject*>(QStringLiteral("organizerTagEditor")) ==
+        nullptr);
+  h.view->openTags();
+  QTRY_VERIFY(root->findChild<QObject*>(QStringLiteral("organizerTagEditor")) !=
+              nullptr);
+  auto* editor =
+      root->findChild<QObject*>(QStringLiteral("organizerTagEditor"));
+  CHECK(editor->property("visible").toBool());
+}
+
+TEST_CASE("organizer search clear action clears the field", "[ui][organizer]") {
+  Harness h;
+  auto* search = h.view->findChild<QLineEdit*>();
+  REQUIRE(search != nullptr);
+  auto* clear =
+      search->findChild<QAction*>(QStringLiteral("clearSearchAction"));
+  REQUIRE(clear != nullptr);
+  CHECK_FALSE(clear->isVisible());
+  search->setText(QStringLiteral("example"));
+  CHECK(clear->isVisible());
+  clear->trigger();
+  CHECK(search->text().isEmpty());
+  CHECK_FALSE(clear->isVisible());
 }
 
 TEST_CASE(

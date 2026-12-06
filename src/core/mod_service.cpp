@@ -47,36 +47,38 @@ QHash<QString, QString> ModService::providerColors() const {
 }
 
 QCoro::Task<Result<providers::ModMap>> ModService::discoverOne(
-    providers::BaseModProvider& provider, Profiler& timer, bool forceReparse) {
+    providers::BaseModProvider& provider, Profiler& timer, bool forceReparse,
+    providers::ScanBatch& batch) {
   auto scope = timer(QStringLiteral("provider.%1").arg(provider.providerId()));
   co_return co_await provider.discover(m_ctx.targetVersion(), &timer,
-                                       m_metadataCache.get(), forceReparse);
+                                       m_metadataCache.get(), forceReparse,
+                                       &batch);
 }
 
-QCoro::Task<Result<void>> ModService::discover(Profiler* timer,
-                                               bool forceReparse) {
+QCoro::Task<Result<providers::ModMap>> ModService::collect(Profiler& timer,
+                                                           bool forceReparse) {
   // Each provider profiles into its own tree, since their discoveries
   // interleave.
-  std::optional<Profiler> ownTimer;
-  if (!timer) {
-    timer = &ownTimer.emplace();
-  }
-  auto scope = (*timer)(QStringLiteral("discover"));
+  auto scope = timer(QStringLiteral("discover"));
 
+  // Shared by every provider of this refresh, and alive until all of them have
+  // joined.
+  providers::ScanBatch batch;
   std::vector<std::unique_ptr<Profiler>> childTimers;
   std::vector<QCoro::Task<Result<providers::ModMap>>> tasks;
   childTimers.reserve(m_providers.size());
   tasks.reserve(m_providers.size());
   for (const auto& provider : m_providers) {
     childTimers.push_back(std::make_unique<Profiler>());
-    tasks.push_back(discoverOne(*provider, *childTimers.back(), forceReparse));
+    tasks.push_back(
+        discoverOne(*provider, *childTimers.back(), forceReparse, batch));
   }
 
   providers::ModMap allMods;
   std::optional<Error> failure;
   for (std::size_t i = 0; i < tasks.size(); ++i) {
     auto result = co_await tasks[i];
-    timer->adopt(*childTimers[i]);
+    timer.adopt(*childTimers[i]);
     if (!result) {
       if (!failure) {
         failure = result.error();
@@ -92,7 +94,7 @@ QCoro::Task<Result<void>> ModService::discover(Profiler* timer,
   }
 
   if (m_metadataCache) {
-    auto prune = (*timer)(QStringLiteral("cache_prune"));
+    auto prune = timer(QStringLiteral("cache_prune"));
     QStringList modPaths;
     for (const auto& mod : allMods) {
       if (mod->modPath()) {
@@ -105,17 +107,17 @@ QCoro::Task<Result<void>> ModService::discover(Profiler* timer,
         QSet<QString>(livePaths.cbegin(), livePaths.cend()));
   }
 
-  {
-    auto resolve = (*timer)(QStringLiteral("resolve_active"));
-    const QStringList active =
-        services::resolveActiveUuids(allMods, configFolderOf(m_ctx));
-    m_ctx.load(std::move(allMods), active);
-  }
+  co_return allMods;
+}
 
-  if (ownTimer) {
-    spdlog::debug("Profile report:\n{}", ownTimer->render().toStdString());
+void ModService::prefetch() {
+  if (m_prefetch) {
+    return;
   }
-  co_return {};
+  m_ctx.diagnosticsService().prefetch();
+  m_prefetch = std::make_unique<Prefetch>();
+  m_prefetch->discovery = collect(m_prefetch->timer, false);
+  m_prefetch->impact = m_startupImpact.load();
 }
 
 QCoro::Task<Result<void>> ModService::runRefreshPipeline(const QString& label,
@@ -123,16 +125,41 @@ QCoro::Task<Result<void>> ModService::runRefreshPipeline(const QString& label,
   Profiler timer;
   auto scope = timer(QStringLiteral("mod_service.%1").arg(label));
 
+  // A forced rescan never reuses the startup discovery; a prefetch left behind
+  // (only possible for a forced first refresh) is drained by close().
+  std::unique_ptr<Prefetch> prefetched;
+  if (m_prefetch && !forceReparse) {
+    prefetched = std::move(m_prefetch);
+  }
+  QCoro::Task<Result<providers::ModMap>> discovery;
+  QCoro::Task<Result<std::optional<startup_impact::StartupImpactReport>>>
+      impact;
   Profiler discoverTimer;
+  if (prefetched) {
+    discovery = std::move(prefetched->discovery);
+    impact = std::move(prefetched->impact);
+  } else {
+    discovery = collect(discoverTimer, forceReparse);
+    impact = m_startupImpact.load();
+  }
   Profiler diagnosticsTimer;
-  auto discovery = discover(&discoverTimer, forceReparse);
   auto diagnostics = m_ctx.diagnosticsService().initialize(&diagnosticsTimer);
-  auto impact = m_startupImpact.load();
 
-  const auto discovered = co_await discovery;
+  auto discovered = co_await std::move(discovery);
+
+  // Publishes the discovered state only after the window exists (the pipeline
+  // starts post-show) and before the other reads join, as before. The prefetch
+  // itself publishes nothing.
+  if (discovered) {
+    auto resolve = timer(QStringLiteral("resolve_active"));
+    const QStringList active =
+        services::resolveActiveUuids(*discovered, configFolderOf(m_ctx));
+    m_ctx.load(std::move(*discovered), active);
+  }
+
   co_await diagnostics;
-  const auto loaded = co_await impact;
-  timer.adopt(discoverTimer);
+  const auto loaded = co_await std::move(impact);
+  timer.adopt(prefetched ? prefetched->timer : discoverTimer);
   timer.adopt(diagnosticsTimer);
 
   if (!discovered) {
@@ -141,10 +168,20 @@ QCoro::Task<Result<void>> ModService::runRefreshPipeline(const QString& label,
   if (!loaded) {
     co_return std::unexpected(loaded.error());
   }
+
   m_ctx.diagnosticsService().rebuild(m_ctx.activeUuids(), &timer);
   spdlog::debug("Profile report:\n{}", timer.render().toStdString());
   modsChanged.notify(std::monostate{});
   co_return {};
+}
+
+QCoro::Task<void> ModService::drainPrefetch() {
+  std::unique_ptr<Prefetch> prefetched = std::move(m_prefetch);
+  if (!prefetched) {
+    co_return;
+  }
+  (void)co_await std::move(prefetched->discovery);
+  (void)co_await std::move(prefetched->impact);
 }
 
 QString ModService::snapshotsDir() const {
@@ -153,7 +190,15 @@ QString ModService::snapshotsDir() const {
 }
 
 QCoro::Task<Result<void>> ModService::reload(bool full) {
-  co_return co_await runRefreshPipeline(QStringLiteral("reload"), full);
+  // The prefetch marks the startup refresh, whose rule download waits for
+  // initAll(). Every later reload (settings, snapshot restore, downloads) is
+  // past startup and refreshes stale rules itself.
+  const bool startup = m_prefetch != nullptr;
+  auto result = co_await runRefreshPipeline(QStringLiteral("reload"), full);
+  if (result && !startup) {
+    m_ctx.diagnosticsService().startBackgroundRefresh();
+  }
+  co_return result;
 }
 
 QStringList ModService::getSnapshots() const {
@@ -224,12 +269,16 @@ QCoro::Task<bool> ModService::saveActiveLayout(QStringList activeIds) {
 }
 
 QCoro::Task<void> ModService::close() {
+  co_await drainPrefetch();
   if (m_metadataCache) {
     co_await m_metadataCache->close();
   }
 }
 
 void ModService::closeSync() {
+  // closeSync runs after a setup failure, which precedes the prefetch. A live
+  // prefetch must be drained by close(): its provider scans borrow stack state.
+  Q_ASSERT(!m_prefetch);
   // Destroying the cache closes its connection and joins its worker thread.
   m_metadataCache.reset();
 }

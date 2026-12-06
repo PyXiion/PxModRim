@@ -59,6 +59,23 @@ DiagnosticsService::DiagnosticsService(CoreContext& ctx,
                   onCheckerDiagnosticsChanged(diagnostics);
                 }) {}
 
+DiagnosticsService::~DiagnosticsService() {
+  // A prefetch starts before the window exists; a run that quits before
+  // initialize() must still join its reads before the cache objects die.
+  if (m_nvwPrefetch) m_nvwPrefetch->waitForFinished();
+  if (m_utiPrefetch) m_utiPrefetch->waitForFinished();
+}
+
+void DiagnosticsService::prefetch() {
+  if (m_nvwPrefetch || m_utiPrefetch) {
+    return;
+  }
+  m_nvwPrefetch = QtConcurrent::run(
+      [this] { return m_noVersionWarningService.loadIfExists(); });
+  m_utiPrefetch = QtConcurrent::run(
+      [this] { return m_useThisInsteadService.loadIfExists(); });
+}
+
 QCoro::Task<void> DiagnosticsService::initialize(Profiler* timer) {
   Profiler local;
   Profiler& t = timer != nullptr ? *timer : local;
@@ -91,27 +108,43 @@ QCoro::Task<void> DiagnosticsService::initialize(Profiler* timer) {
 }
 
 QCoro::Task<void> DiagnosticsService::ensureDatabases() {
-  // The cache files are read off the UI thread; the service is only touched
-  // from here.
-  auto nvw = co_await QtConcurrent::run(
-      [this] { return m_noVersionWarningService.loadIfExists(); });
+  // The cache files are read concurrently off the UI thread; network refreshes
+  // are deferred to startBackgroundRefresh() after startup settles. The
+  // prefetch started by prefetch() is joined here.
+  auto nvwFuture = std::exchange(m_nvwPrefetch, std::nullopt);
+  if (!nvwFuture) {
+    nvwFuture = QtConcurrent::run(
+        [this] { return m_noVersionWarningService.loadIfExists(); });
+  }
+  auto utiFuture = std::exchange(m_utiPrefetch, std::nullopt);
+  if (!utiFuture) {
+    utiFuture = QtConcurrent::run(
+        [this] { return m_useThisInsteadService.loadIfExists(); });
+  }
+
+  auto nvw = co_await *nvwFuture;
   const bool nvwLoaded = !nvw.isEmpty();
   if (nvwLoaded) {
     m_checker.setNoVersionWarning(std::move(nvw));
   }
-  auto uti = co_await QtConcurrent::run(
-      [this] { return m_useThisInsteadService.loadIfExists(); });
+  auto uti = co_await *utiFuture;
   const bool utiLoaded = !uti.isEmpty();
   if (utiLoaded) {
     m_checker.setUseThisInstead(std::move(uti));
   }
 
-  const bool refreshNvw =
+  m_pendingRefreshNvw =
       needsRefresh(nvwLoaded, m_noVersionWarningService.cacheAgeS());
-  const bool refreshUti =
+  m_pendingRefreshUti =
       needsRefresh(utiLoaded, m_useThisInsteadService.cacheAgeS());
-  if ((refreshNvw || refreshUti) && (!m_dbTask || m_dbTask->isReady())) {
-    m_dbTask = downloadDatabases(refreshNvw, refreshUti);
+}
+
+void DiagnosticsService::startBackgroundRefresh() {
+  if ((m_pendingRefreshNvw || m_pendingRefreshUti) &&
+      (!m_dbTask || m_dbTask->isReady())) {
+    const bool nvw = std::exchange(m_pendingRefreshNvw, false);
+    const bool uti = std::exchange(m_pendingRefreshUti, false);
+    m_dbTask = downloadDatabases(nvw, uti);
   }
 }
 
@@ -255,7 +288,8 @@ void DiagnosticsService::onCheckerDiagnosticsChanged(
   m_lastSummary = std::move(summary);
   // Sidebar first: the summary handler re-applies the current sidebar filter
   // and must see the entries for this state, not the previous one.
-  sidebarEntriesChanged.notify(buildSidebarEntries());
+  m_sidebarEntries = buildSidebarEntries();
+  sidebarEntriesChanged.notify(m_sidebarEntries);
   diagnosticsSummaryChanged.notify(m_lastSummary);
   statusMessageChanged.notify(formatStatus());
 }

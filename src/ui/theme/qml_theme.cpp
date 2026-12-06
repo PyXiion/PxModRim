@@ -15,18 +15,17 @@ namespace {
 
 const QString kLogoDir = QStringLiteral(":/qt/qml/PxModRim/assets/");
 
-// Reads the four embedded logo variants and encodes each as an SVG data URI.
+// Resource URLs: QML's Image loads them directly, so the four SVGs are not
+// read and base64-encoded into the engine at startup.
 QStringList loadLogoVariants() {
   QStringList uris;
   for (int n = 1; n <= 4; ++n) {
     const QString path = kLogoDir + QStringLiteral("logo_nobg_%1.svg").arg(n);
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) {
+    if (!QFile::exists(path)) {
       spdlog::error("missing embedded logo resource {}", path.toStdString());
       continue;
     }
-    uris.append(QStringLiteral("data:image/svg+xml;base64,") +
-                QString::fromLatin1(file.readAll().toBase64()));
+    uris.append(QStringLiteral("qrc") + path);
   }
   return uris;
 }
@@ -38,7 +37,7 @@ Theme::Theme(QObject* parent)
   if (!m_logoVariants.isEmpty()) {
     const int pick = QRandomGenerator::global()->bounded(
         static_cast<int>(m_logoVariants.size()));
-    m_logoDataUri = m_logoVariants.at(pick);
+    m_logoSource = m_logoVariants.at(pick);
   }
 }
 
@@ -89,6 +88,6 @@ QString Theme::overlay() const { return QStringLiteral("#8c000000"); }
 int Theme::railCollapseWidth() const { return kRailCollapseWidth; }
 
 QStringList Theme::logoVariants() const { return m_logoVariants; }
-QString Theme::logoFileDataUri() const { return m_logoDataUri; }
+QString Theme::logoSource() const { return m_logoSource; }
 
 }  // namespace px::modrim

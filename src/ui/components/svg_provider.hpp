@@ -11,7 +11,8 @@ class QQmlEngine;
 namespace px::modrim {
 
 // Serves named SVG icons to QML via image://icons/<name>?color=<hex>.
-// An unknown name renders an empty SVG, so the image is transparent.
+// An unknown name renders an empty SVG, so the image is transparent. Qt's
+// image provider cache already memoises requestPixmap by URL and source size.
 class SvgIconProvider : public QQuickImageProvider {
  public:
   SvgIconProvider();

@@ -21,12 +21,15 @@
 #include <QCoro/QCoroFuture>
 #include <QtConcurrent/QtConcurrentRun>
 
+#include <spdlog/spdlog.h>
+
 #include "core/downloads/manager.hpp"
 #include "core/mod_service.hpp"
 #include "core/services/diagnostics_service.hpp"
 #include "ui/components/dialog_chrome.hpp"
 #include "ui/components/dialogs.hpp"
 #include "ui/components/filter_sidebar.hpp"
+#include "ui/components/line_edit_clear.hpp"
 #include "ui/components/mod_activation.hpp"
 #include "ui/components/mod_updates.hpp"
 #include "ui/mod_selection.hpp"
@@ -97,7 +100,7 @@ OrganizerViewPanel::OrganizerViewPanel(CoreContext& ctx, QQmlEngine* engine,
   m_search = new QLineEdit(toolbar);
   m_search->setPlaceholderText(
       QStringLiteral("Search mods, package ID, author…"));
-  m_search->setClearButtonEnabled(true);
+  addClearAction(m_search);
   tools->addWidget(m_search, 1);
   auto* create = button(QStringLiteral("New folder"), toolbar, tools);
   create->setObjectName(QStringLiteral("primaryAction"));
@@ -120,30 +123,6 @@ OrganizerViewPanel::OrganizerViewPanel(CoreContext& ctx, QQmlEngine* engine,
   m_qml->rootContext()->setContextProperty(QStringLiteral("modTreeModel"),
                                            m_model);
   m_qml->setSource(QUrl(QStringLiteral("qrc:/qt/qml/PxModRim/ModTree.qml")));
-  m_rulesDialog = new QDialog(
-      this, Qt::Dialog | Qt::WindowTitleHint | Qt::WindowSystemMenuHint |
-                Qt::WindowCloseButtonHint | Qt::WindowMinMaxButtonsHint);
-  m_rulesDialog->setObjectName(QStringLiteral("organizerRuleEditorWindow"));
-  m_rulesDialog->setWindowTitle(QStringLiteral("Auto-Folder Rules"));
-  m_rulesDialog->setWindowModality(Qt::WindowModal);
-  m_rulesDialog->setMinimumSize(720, 520);
-  m_rulesDialog->setSizeGripEnabled(true);
-  auto* rulesLayout = new QVBoxLayout(m_rulesDialog);
-  rulesLayout->setContentsMargins(0, 0, 0, 0);
-  m_rulesQml = new QQuickWidget(engine, m_rulesDialog);
-  m_rulesQml->setObjectName(QStringLiteral("organizerRuleEditorQuickWidget"));
-  m_rulesQml->setResizeMode(QQuickWidget::SizeRootObjectToView);
-  m_rulesQml->setClearColor(paletteColor(u"ELEVATE_2"));
-  m_rulesQml->rootContext()->setContextProperty(
-      QStringLiteral("organizerPanel"), this);
-  m_rulesQml->setSource(
-      QUrl(QStringLiteral("qrc:/qt/qml/PxModRim/RuleEditor.qml")));
-  rulesLayout->addWidget(m_rulesQml);
-  installDialogChrome(m_rulesDialog);
-  connect(m_rulesDialog, &QDialog::finished, this, [this] {
-    if (auto* root = m_rulesQml->rootObject())
-      QMetaObject::invokeMethod(root, "closeEditor");
-  });
   auto* hint = new QWidget(main);
   hint->setObjectName(QStringLiteral("organizerHint"));
   auto* hints = new QHBoxLayout(hint);
@@ -241,8 +220,10 @@ void OrganizerViewPanel::showEvent(QShowEvent* event) {
   BaseViewPanel::showEvent(event);
   if (m_dirty) rebuild();
   Q_EMIT readyChanged();
-  if (auto* root = m_rulesQml->rootObject())
-    QMetaObject::invokeMethod(root, "schedulePreview");
+  if (m_rulesDialog && m_rulesDialog->isVisible()) {
+    if (auto* root = m_rulesQml->rootObject())
+      QMetaObject::invokeMethod(root, "schedulePreview");
+  }
 }
 void OrganizerViewPanel::invalidate() {
   m_dirty = true;
@@ -427,8 +408,36 @@ void OrganizerViewPanel::openTags() {
   setEditorError();
   treeCommand("openTags");
 }
+void OrganizerViewPanel::ensureRulesDialog() {
+  if (m_rulesDialog) return;
+  m_rulesDialog = new QDialog(
+      this, Qt::Dialog | Qt::WindowTitleHint | Qt::WindowSystemMenuHint |
+                Qt::WindowCloseButtonHint | Qt::WindowMinMaxButtonsHint);
+  m_rulesDialog->setObjectName(QStringLiteral("organizerRuleEditorWindow"));
+  m_rulesDialog->setWindowTitle(QStringLiteral("Auto-Folder Rules"));
+  m_rulesDialog->setWindowModality(Qt::WindowModal);
+  m_rulesDialog->setMinimumSize(720, 520);
+  m_rulesDialog->setSizeGripEnabled(true);
+  auto* rulesLayout = new QVBoxLayout(m_rulesDialog);
+  rulesLayout->setContentsMargins(0, 0, 0, 0);
+  m_rulesQml = new QQuickWidget(m_qml->engine(), m_rulesDialog);
+  m_rulesQml->setObjectName(QStringLiteral("organizerRuleEditorQuickWidget"));
+  m_rulesQml->setResizeMode(QQuickWidget::SizeRootObjectToView);
+  m_rulesQml->setClearColor(paletteColor(u"ELEVATE_2"));
+  m_rulesQml->rootContext()->setContextProperty(
+      QStringLiteral("organizerPanel"), this);
+  m_rulesQml->setSource(
+      QUrl(QStringLiteral("qrc:/qt/qml/PxModRim/RuleEditor.qml")));
+  rulesLayout->addWidget(m_rulesQml);
+  installDialogChrome(m_rulesDialog);
+  connect(m_rulesDialog, &QDialog::finished, this, [this] {
+    if (auto* root = m_rulesQml->rootObject())
+      QMetaObject::invokeMethod(root, "closeEditor");
+  });
+}
 void OrganizerViewPanel::openRules() {
   setEditorError();
+  ensureRulesDialog();
   auto* root = m_rulesQml->rootObject();
   if (!root) return;
   auto* host = window();
@@ -447,7 +456,9 @@ void OrganizerViewPanel::openRules() {
   m_rulesQml->setFocus(Qt::OtherFocusReason);
   QMetaObject::invokeMethod(root, "prepareForOpen");
 }
-void OrganizerViewPanel::closeRules() { m_rulesDialog->close(); }
+void OrganizerViewPanel::closeRules() {
+  if (m_rulesDialog) m_rulesDialog->close();
+}
 QCoro::QmlTask OrganizerViewPanel::createTag(QString name, QString color) {
   return saveNewTag(std::move(name), std::move(color));
 }

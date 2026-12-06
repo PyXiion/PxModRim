@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <numeric>
 
+#include <QCoro/QCoroFuture>
+#include <QtConcurrent/QtConcurrentRun>
+
 #include <spdlog/spdlog.h>
 
 #include "core/config.hpp"
@@ -40,7 +43,8 @@ StartupImpactService::load() {
       getStartupImpactPath(QString::fromStdString(configFolder));
   spdlog::debug("Loading startup impact from {}", jsonPath.toStdString());
 
-  std::optional<StartupImpactReport> report = parseStartupImpact(jsonPath);
+  std::optional<StartupImpactReport> report = co_await QtConcurrent::run(
+      [jsonPath] { return parseStartupImpact(jsonPath); });
   if (report) {
     const double base = std::max(0.0, report->baseGameTime());
     StartupImpactReport full = *report;

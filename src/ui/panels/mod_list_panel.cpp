@@ -17,6 +17,7 @@
 #include "core/downloads/manager.hpp"
 #include "core/mod_service.hpp"
 #include "ui/components/icons.hpp"
+#include "ui/components/line_edit_clear.hpp"
 #include "ui/components/mod_activation.hpp"
 #include "ui/components/mod_updates.hpp"
 #include "ui/theme/palette.hpp"
@@ -42,11 +43,11 @@ ModListPanel::ModListPanel(CoreContext& ctx, QQmlEngine* engine,
   searchInput->setObjectName(QStringLiteral("searchInput"));
   searchInput->setPlaceholderText(
       QStringLiteral("Search mods, package ID, author…"));
-  searchInput->setClearButtonEnabled(true);
   connect(searchInput, &QLineEdit::textChanged, this,
           &ModListPanel::setSearchFilter);
   searchInput->addAction(icon(u"search", 16, paletteValue(u"TEXT_DIM")),
                          QLineEdit::LeadingPosition);
+  addClearAction(searchInput);
   searchLayout->addWidget(searchInput);
   layout->addWidget(search);
   m_qml->setResizeMode(QQuickWidget::SizeRootObjectToView);
@@ -73,6 +74,7 @@ ModListPanel::ModListPanel(CoreContext& ctx, QQmlEngine* engine,
       [this](const auto& cfg) { setCompactMode(cfg.compact_mod_list); });
   m_modsConnection = m_ctx.modService().modsChanged.connect(
       [this](const auto&) { refresh(); });
+  if (!m_ctx.allMods().isEmpty()) refresh();
 }
 ModListPanel::~ModListPanel() {
   m_ctx.activeStateChanged().disconnect(m_activeConnection);

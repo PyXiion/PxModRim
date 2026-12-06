@@ -1,4 +1,5 @@
 #include <QAbstractButton>
+#include <QAction>
 #include <QColor>
 #include <QJSValue>
 #include <QLineEdit>
@@ -217,6 +218,26 @@ TEST_CASE(
   CHECK(f.panel->selectUuid("uuid-b"));
   f.panel->setSearchFilter("Mod A");
   CHECK_FALSE(f.panel->selectUuid("uuid-b"));
+}
+TEST_CASE("search clear action follows text and clears without losing focus") {
+  PanelFixture f(false);
+  auto* search = f.panel->searchInput;
+  auto* clear =
+      search->findChild<QAction*>(QStringLiteral("clearSearchAction"));
+  REQUIRE(clear != nullptr);
+  CHECK_FALSE(clear->isVisible());
+  search->setText(QStringLiteral("Mod A"));
+  CHECK(clear->isVisible());
+
+  f.parent.show();
+  f.show();
+  REQUIRE(QTest::qWaitForWindowActive(&f.parent));
+  f.panel->qmlWidget()->setFocus();
+  REQUIRE_FALSE(search->hasFocus());
+  clear->trigger();
+  CHECK(search->text().isEmpty());
+  CHECK_FALSE(clear->isVisible());
+  CHECK(search->hasFocus());
 }
 TEST_CASE(
     "search focus disables list keyboard actions and Space remains input "

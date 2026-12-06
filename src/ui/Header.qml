@@ -8,6 +8,14 @@ Rectangle {
     height: 80
     color: Theme.elevate1
     property var controller: headerController
+    property var launchStrategyMenu: null
+
+    function openStrategyMenu() {
+        if (!launchStrategyMenu)
+            launchStrategyMenu = strategyMenuComponent.createObject(root)
+        if (launchStrategyMenu)
+            launchStrategyMenu.popup(chevronBtn, 0, chevronBtn.height + 4)
+    }
 
     RowLayout {
         anchors.fill: parent
@@ -24,7 +32,7 @@ Rectangle {
             Layout.fillHeight: true
 
             property int pokes: 0
-            property string currentLogo: Theme.logoFileDataUri
+            property string currentLogo: Theme.logoSource
 
             function swapLogo() {
                 var others = Theme.logoVariants.filter(function (u) { return u !== currentLogo })
@@ -44,6 +52,7 @@ Rectangle {
 
             Image {
                 id: logo
+                objectName: "logoImage"
                 anchors.fill: parent
                 source: logoBox.currentLogo
                 fillMode: Image.PreserveAspectFit
@@ -100,38 +109,47 @@ Rectangle {
                 }
             }
 
-            Rectangle {
+            Loader {
                 id: bubble
-                function show(message) {
-                    bubbleText.text = message
-                    opacity = 1
-                    bubbleFade.restart()
-                }
+                active: false
                 anchors.left: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                anchors.leftMargin: 0
-                width: bubbleText.implicitWidth + 20
-                height: bubbleText.implicitHeight + 12
-                radius: Theme.radiusXs
-                color: Theme.elevate3
-                border.color: Theme.primary
-                border.width: 1
-                opacity: 0
                 z: 10
-                visible: opacity > 0
 
-                Text {
-                    id: bubbleText
-                    anchors.centerIn: parent
-                    color: Theme.textMain
-                    font.pixelSize: Theme.fontSizeSm
-                    font.family: Theme.fontFamily
+                function show(message) {
+                    active = true
+                    item.show(message)
                 }
 
-                SequentialAnimation {
-                    id: bubbleFade
-                    PauseAnimation { duration: 1400 }
-                    NumberAnimation { target: bubble; property: "opacity"; to: 0; duration: 300 }
+                sourceComponent: Rectangle {
+                    id: speech
+                    function show(message) {
+                        bubbleText.text = message
+                        opacity = 1
+                        bubbleFade.restart()
+                    }
+                    width: bubbleText.implicitWidth + 20
+                    height: bubbleText.implicitHeight + 12
+                    radius: Theme.radiusXs
+                    color: Theme.elevate3
+                    border.color: Theme.primary
+                    border.width: 1
+                    opacity: 0
+                    visible: opacity > 0
+
+                    Text {
+                        id: bubbleText
+                        anchors.centerIn: parent
+                        color: Theme.textMain
+                        font.pixelSize: Theme.fontSizeSm
+                        font.family: Theme.fontFamily
+                    }
+
+                    SequentialAnimation {
+                        id: bubbleFade
+                        PauseAnimation { duration: 1400 }
+                        NumberAnimation { target: speech; property: "opacity"; to: 0; duration: 300 }
+                    }
                 }
             }
         }
@@ -320,27 +338,30 @@ Rectangle {
                         variant: "success"
                         iconName: "chevron-down"
                         ToolTip.text: "Launch strategy"
-                        onClicked: strategyMenu.popup(chevronBtn, 0, chevronBtn.height + 4)
+                        onClicked: root.openStrategyMenu()
                     }
                 }
             }
         }
     }
 
-    // ── Dropdown menu (children of root, outside layouts) ──
-    PxMenu {
-        id: strategyMenu
-        objectName: "launchStrategyMenu"
+    // ── Dropdown menu (created on first open, children of root) ──
+    Component {
+        id: strategyMenuComponent
 
-        Repeater {
-            model: root.controller.strategies
+        PxMenu {
+            objectName: "launchStrategyMenu"
 
-            PxMenuItem {
-                required property var modelData
-                text: modelData.label
-                checkable: true
-                checked: root.controller.strategyIndex === modelData.index
-                onTriggered: root.controller.setStrategy(modelData.index)
+            Repeater {
+                model: root.controller.strategies
+
+                PxMenuItem {
+                    required property var modelData
+                    text: modelData.label
+                    checkable: true
+                    checked: root.controller.strategyIndex === modelData.index
+                    onTriggered: root.controller.setStrategy(modelData.index)
+                }
             }
         }
     }

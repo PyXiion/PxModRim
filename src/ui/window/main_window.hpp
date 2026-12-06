@@ -19,6 +19,7 @@
 class QQmlEngine;
 class QSplitter;
 class QStackedWidget;
+class QVBoxLayout;
 
 namespace px::modrim {
 
@@ -59,6 +60,8 @@ class MainWindow : public QMainWindow {
 
  private:
   void setupActions();
+  void ensureMenuBar();
+  RailView* ensureView(int index);
   void showView(int index);
   void preloadView(int index);
   void openDownloads();
@@ -88,6 +91,7 @@ class MainWindow : public QMainWindow {
   const bool m_startedWithoutGamePath;
   QQmlEngine* m_engine;
   HeaderController* m_headerController = nullptr;
+  QVBoxLayout* m_outerLayout = nullptr;
   MenuBar* m_menu = nullptr;
   ViewRailPanel* m_rail = nullptr;
   QStackedWidget* m_stack = nullptr;
@@ -102,6 +106,7 @@ class MainWindow : public QMainWindow {
   std::function<void()> m_quit;
   services::UpdateService m_updates;
   bool m_unsaved = false;
+  bool m_shown = false;
   bool m_closePromptOpen = false;
   bool m_closeConfirmed = false;
   bool m_closing = false;

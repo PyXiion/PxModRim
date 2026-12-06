@@ -12,8 +12,14 @@ Rectangle {
     property string focusedKey: ""
     property int dropRow: -1
     property var dropTarget: null
+    property var tagEditor: null
 
-    function openTags() { tagEditor.open() }
+    function openTags() {
+        if (!tagEditor)
+            tagEditor = tagEditorComponent.createObject(root)
+        if (tagEditor)
+            tagEditor.open()
+    }
 
     function expandAll() {
         tree.expandRecursively()
@@ -381,21 +387,26 @@ Rectangle {
         }
     }
 
-    TagEditor {
-        id: tagEditor
-        tagRows: organizerPanel ? organizerPanel.tagRows : []
-        selectedCount: organizerPanel ? organizerPanel.selectedTagCount : 0
-        errorMessage: organizerPanel ? organizerPanel.editorError : ""
-        onCreateRequested: (name, color) => organizerPanel.createTag(name, color)
-        onUpdateRequested: (id, name, color) => organizerPanel.updateTag(id, name, color)
-        onDeleteRequested: id => organizerPanel.deleteTag(id)
-        onAssignmentRequested: (id, add) => organizerPanel.assignTag(id, add)
+    Component {
+        id: tagEditorComponent
+        TagEditor {
+            tagRows: organizerPanel ? organizerPanel.tagRows : []
+            selectedCount: organizerPanel ? organizerPanel.selectedTagCount : 0
+            errorMessage: organizerPanel ? organizerPanel.editorError : ""
+            onCreateRequested: (name, color) => organizerPanel.createTag(name, color)
+            onUpdateRequested: (id, name, color) => organizerPanel.updateTag(id, name, color)
+            onDeleteRequested: id => organizerPanel.deleteTag(id)
+            onAssignmentRequested: (id, add) => organizerPanel.assignTag(id, add)
+        }
     }
 
 
     Connections {
         target: organizerPanel
-        function onTagCreated() { tagEditor.clearInputs() }
+        function onTagCreated() {
+            if (root.tagEditor)
+                root.tagEditor.clearInputs()
+        }
     }
 
     EmptyState {

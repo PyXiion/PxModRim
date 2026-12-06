@@ -27,6 +27,7 @@ ModsViewPanel::ModsViewPanel(CoreContext& ctx, QQmlEngine* engine,
   modInfo->setMinimumWidth(300);
   layout->addWidget(modInfo, 2);
   m_root->addWidget(content, 1);
+  applyCurrentSidebarFilter();
 }
 void ModsViewPanel::applySidebarEntry(const view::SidebarEntry& entry) {
   modList->clearSelection();

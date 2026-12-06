@@ -23,7 +23,9 @@
 #include "app/plugins.hpp"
 #include "core/config.hpp"
 #include "core/context.hpp"
+#include "core/mod_service.hpp"
 #include "core/organizer/db.hpp"
+#include "core/services/diagnostics_service.hpp"
 #include "core/version.hpp"
 #include "ui/components/popup_parent.hpp"
 #include "ui/config.hpp"
@@ -228,12 +230,27 @@ QCoro::Task<AppExit> runApp(QApplication& qtApp, QSet<QString> disabled,
   spdlog::info("Services initialized for game version {}",
                ctx->gameVersion().toStdString());
 
+  // Provider discovery, the rule-cache reads and the organizer DB read overlap
+  // the window construction; nothing is published until refreshMods() joins
+  // them after show().
+  const bool hasGamePath = !ctx->config().paths.game.empty();
+  if (hasGamePath) {
+    ctx->modService().prefetch();
+  }
+
   // The window opens before mods load, as in the legacy app.
   auto window = std::make_unique<px::modrim::MainWindow>(appContext);
   window->setAppQuitCallback([] { QCoreApplication::quit(); });
+  // Closing during the initial load quits the event loop before runApp waits
+  // for aboutToQuit; latch it so the waiter below does not miss the signal.
+  bool quitRequested = false;
+  QObject quitContext;
+  QObject::connect(&qtApp, &QCoreApplication::aboutToQuit, &quitContext,
+                   [&quitRequested] { quitRequested = true; });
   window->show();
+  spdlog::debug("Main window shown");
 
-  if (ctx->config().paths.game.empty()) {
+  if (!hasGamePath) {
     spdlog::warn(
         "No game path configured; mods are not loaded until one is set");
   } else {
@@ -253,10 +270,13 @@ QCoro::Task<AppExit> runApp(QApplication& qtApp, QSet<QString> disabled,
       co_return AppExit::kFailure;
     }
     window->startStartupUpdateCheck();
+    ctx->diagnosticsService().startBackgroundRefresh();
   }
 
   // Runs until the application quits (window close).
-  co_await qCoro(&qtApp, &QCoreApplication::aboutToQuit);
+  if (!quitRequested) {
+    co_await qCoro(&qtApp, &QCoreApplication::aboutToQuit);
+  }
   co_await teardown(appContext, *ctx);
   co_return window->restartRequested() ? AppExit::kRestart : AppExit::kSuccess;
 }

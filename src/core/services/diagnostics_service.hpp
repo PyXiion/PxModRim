@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QFuture>
 #include <QHash>
 #include <QList>
 #include <QMap>
@@ -33,6 +34,8 @@ class DiagnosticsService {
  public:
   // `network` is not owned and must outlive the service.
   DiagnosticsService(CoreContext& ctx, QNetworkAccessManager& network);
+  // Waits for a prefetched cache read that was never consumed.
+  ~DiagnosticsService();
 
   Event<QHash<QString, view::ModDiagnosticsView>> diagnosticsSummaryChanged;
   Event<QString> statusMessageChanged;
@@ -46,6 +49,11 @@ class DiagnosticsService {
   // `warningRaised`; rules that are missing, disabled, empty or unreadable are
   // dropped so no stale rules survive.
   QCoro::Task<void> initialize(Profiler* timer = nullptr);
+
+  // Reads the rule database cache files now, so the reads overlap window
+  // construction. initialize() consumes them; nothing is applied or published
+  // here.
+  void prefetch();
 
   // Rebuilds the checker for the context's active mods, or for `activeUuids`.
   void rebuild(Profiler* timer = nullptr);
@@ -62,6 +70,14 @@ class DiagnosticsService {
   QList<view::ModIssueView> issuesFor(const QString& uuid) const;
   std::optional<view::ModDiagnosticsView> summaryFor(const QString& uuid) const;
   int activeErrorCount() const;
+
+  // Downloads stale rule databases in the background; deferred off the critical
+  // startup path so initial mod loading never stalls on network setup.
+  void startBackgroundRefresh();
+
+  const QList<view::SidebarEntry>& sidebarEntries() const {
+    return m_sidebarEntries;
+  }
 
  private:
   struct ActiveCounts {
@@ -91,8 +107,13 @@ class DiagnosticsService {
   checker::UseThisInsteadDb m_useThisInsteadService;
   checker::ModChecker m_checker;
   std::optional<QCoro::Task<void>> m_dbTask;
+  std::optional<QFuture<QSet<checker::PackageId>>> m_nvwPrefetch;
+  std::optional<QFuture<QHash<QString, ReplacementInfo>>> m_utiPrefetch;
+  bool m_pendingRefreshNvw = false;
+  bool m_pendingRefreshUti = false;
   QStringList m_lastActiveUuids;
   QHash<QString, view::ModDiagnosticsView> m_lastSummary;
+  QList<view::SidebarEntry> m_sidebarEntries;
 };
 
 }  // namespace px::modrim

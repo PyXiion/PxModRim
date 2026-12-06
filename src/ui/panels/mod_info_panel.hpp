@@ -37,6 +37,7 @@ class ModInfoPanel : public QWidget, public ModInfoSink {
   void openStartupDetails();
 
  private:
+  void ensureQml();
   void setQml(const char* name, const QVariant& value);
   void syncUpdating();
   void rebuildInfo(const QList<view::ModIssueView>& issues);
@@ -52,7 +53,7 @@ class ModInfoPanel : public QWidget, public ModInfoSink {
   ModInfo m_info;
   ModInfoBanner* m_banner;
   QLabel* m_placeholder;
-  QQuickWidget* m_qml;
+  QQuickWidget* m_qml = nullptr;
   QString m_description;
   quint64 m_previewToken = 0;
   quint64 m_startupToken = 0;

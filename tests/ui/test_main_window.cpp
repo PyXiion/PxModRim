@@ -124,10 +124,15 @@ TEST_CASE("Routes select their view before handing it the path",
   px::modrim::MainWindow window(*fixture.app);
   auto* stack = stackOf(window);
   REQUIRE(stack != nullptr);
+  CHECK(dynamic_cast<SecondView*>(stack->widget(1)) == nullptr);
   window.openRoute(QStringLiteral("modrim://second/mod/42"));
   CHECK(stack->currentIndex() == 1);
-  CHECK(static_cast<SecondView*>(stack->widget(1))->opened ==
-        QStringList{"mod", "42"});
+  auto* second = static_cast<SecondView*>(stack->widget(1));
+  REQUIRE(second != nullptr);
+  CHECK(second->opened == QStringList{"mod", "42"});
+  window.openRoute(QStringLiteral("modrim://second/mod/7"));
+  CHECK(stack->widget(1) == second);
+  CHECK(second->opened == QStringList{"mod", "7"});
   window.openRoute(QStringLiteral("modrim://missing/x"));
   window.openRoute(QStringLiteral("second"));
   CHECK(stack->currentIndex() == 1);

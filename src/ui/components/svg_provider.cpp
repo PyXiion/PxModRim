@@ -38,7 +38,7 @@ QString colorFromQuery(const QString& query) {
 SvgIconProvider::SvgIconProvider()
     : QQuickImageProvider(QQuickImageProvider::Pixmap) {}
 
-QPixmap SvgIconProvider::requestPixmap(const QString& id, QSize*,
+QPixmap SvgIconProvider::requestPixmap(const QString& id, QSize* sizeOut,
                                        const QSize& requestedSize) {
   const qsizetype questionMark = id.indexOf(QLatin1Char('?'));
   const QString name = questionMark < 0 ? id : id.left(questionMark);
@@ -54,6 +54,7 @@ QPixmap SvgIconProvider::requestPixmap(const QString& id, QSize*,
   QSvgRenderer renderer(svg.toUtf8());
   renderer.render(&painter);
   painter.end();
+  if (sizeOut) *sizeOut = size;
   return pixmap;
 }
 

@@ -140,8 +140,7 @@ ModInfoPanel::ModInfoPanel(CoreContext& ctx, QQmlEngine* engine, UiPrefs& prefs,
       m_engine(engine),
       m_prefs(prefs),
       m_banner(new ModInfoBanner(this)),
-      m_placeholder(new QLabel("Select a mod to view details", this)),
-      m_qml(engine ? new QQuickWidget(engine, this) : new QQuickWidget(this)) {
+      m_placeholder(new QLabel("Select a mod to view details", this)) {
   auto* layout = new QVBoxLayout(this);
   layout->setContentsMargins(0, 0, 0, 0);
   layout->setSpacing(0);
@@ -150,24 +149,6 @@ ModInfoPanel::ModInfoPanel(CoreContext& ctx, QQmlEngine* engine, UiPrefs& prefs,
   m_placeholder->setAlignment(Qt::AlignCenter);
   m_placeholder->setObjectName("placeholder");
   layout->addWidget(m_placeholder, 0, Qt::AlignTop);
-  m_qml->setResizeMode(QQuickWidget::SizeRootObjectToView);
-  m_qml->setClearColor(paletteColor(u"ELEVATE_2"));
-  m_qml->setSource(QUrl(QStringLiteral("qrc:/qt/qml/PxModRim/ModInfo.qml")));
-  m_qml->hide();
-  layout->addWidget(m_qml, 1);
-  if (auto* root = m_qml->rootObject()) {
-    root->setProperty("descExpanded", m_prefs.desc_expanded);
-    connect(root, SIGNAL(openFolder()), this, SLOT(openFolder()));
-    connect(root, SIGNAL(openUrl()), this, SLOT(openUrl()));
-    connect(root, SIGNAL(selectMod(QString)), this,
-            SIGNAL(modRequested(QString)));
-    connect(root, SIGNAL(copyText(QString)), this, SLOT(copyText(QString)));
-    connect(root, SIGNAL(openStartupDetails()), this,
-            SLOT(openStartupDetails()));
-    connect(root, SIGNAL(descToggled(bool)), this, SLOT(descToggled(bool)));
-    connect(root, SIGNAL(updateMods()), this, SLOT(updateMod()));
-  }
-  setQml("downloadsBusy", m_ctx.downloads().isDownloading());
   m_busyConnection = m_ctx.downloads().busyChanged.connect([this](bool busy) {
     setQml("downloadsBusy", busy);
     syncUpdating();
@@ -196,11 +177,36 @@ ModInfoPanel::~ModInfoPanel() {
   m_ctx.modService().modsChanged.disconnect(m_modsConnection);
   m_ctx.configChanged().disconnect(m_configConnection);
 }
+void ModInfoPanel::ensureQml() {
+  if (m_qml) return;
+  m_qml = m_engine ? new QQuickWidget(m_engine, this) : new QQuickWidget(this);
+  m_qml->setResizeMode(QQuickWidget::SizeRootObjectToView);
+  m_qml->setClearColor(paletteColor(u"ELEVATE_2"));
+  m_qml->setSource(QUrl(QStringLiteral("qrc:/qt/qml/PxModRim/ModInfo.qml")));
+  m_qml->hide();
+  if (auto* box = qobject_cast<QVBoxLayout*>(layout()))
+    box->addWidget(m_qml, 1);
+  if (auto* root = m_qml->rootObject()) {
+    root->setProperty("descExpanded", m_prefs.desc_expanded);
+    connect(root, SIGNAL(openFolder()), this, SLOT(openFolder()));
+    connect(root, SIGNAL(openUrl()), this, SLOT(openUrl()));
+    connect(root, SIGNAL(selectMod(QString)), this,
+            SIGNAL(modRequested(QString)));
+    connect(root, SIGNAL(copyText(QString)), this, SLOT(copyText(QString)));
+    connect(root, SIGNAL(openStartupDetails()), this,
+            SLOT(openStartupDetails()));
+    connect(root, SIGNAL(descToggled(bool)), this, SLOT(descToggled(bool)));
+    connect(root, SIGNAL(updateMods()), this, SLOT(updateMod()));
+  }
+  setQml("downloadsBusy", m_ctx.downloads().isDownloading());
+}
 void ModInfoPanel::setQml(const char* name, const QVariant& value) {
+  if (!m_qml) return;
   if (auto* root = m_qml->rootObject()) root->setProperty(name, value);
 }
 void ModInfoPanel::showMod(ListedModPtr mod,
                            const QList<view::ModIssueView>& issues) {
+  ensureQml();
   const auto token = ++m_previewToken;
   m_mod = std::move(mod);
   m_placeholder->hide();
@@ -253,7 +259,7 @@ void ModInfoPanel::clear() {
   ++m_startupToken;
   m_placeholder->show();
   m_banner->hide();
-  m_qml->hide();
+  if (m_qml) m_qml->hide();
   m_description.clear();
   m_startupPid.reset();
   m_startupActivePids.clear();

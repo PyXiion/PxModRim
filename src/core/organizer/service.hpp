@@ -41,6 +41,8 @@ class OrganizerService : public Plugin {
 
   QCoro::Task<void> init();
   QCoro::Task<void> init(CoreContext&) override;
+  // Starts the state read before the window is built; init() applies it.
+  void setup(CoreContext&) override;
   QCoro::Task<void> shutdown() override;
 
   // Whether init() has loaded state; views built earlier must wait.
@@ -115,6 +117,7 @@ class OrganizerService : public Plugin {
   AllModsFn m_allModsFn;
   ActiveUuidsFn m_activeUuidsFn;
   OrganizerDb& m_db;
+  std::optional<QCoro::Task<Result<OrganizerState>>> m_prefetch;
   std::optional<OrganizerState> m_state;
 };
 
