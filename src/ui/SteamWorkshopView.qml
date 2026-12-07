@@ -10,9 +10,11 @@ RowLayout {
     spacing: 0
 
     property var viewController: null
+    readonly property bool shouldLoad: Boolean(root.viewController
+                                               && root.viewController.hasWebEngine)
 
     DownloadSidebar {
-        Layout.preferredWidth: 260
+        Layout.preferredWidth: 240
         Layout.fillHeight: true
         viewController: root.viewController
         downloadEnabled: root.viewController
@@ -31,12 +33,22 @@ RowLayout {
 
         Loader {
             id: loader
+            objectName: "steamWorkshopLoader"
             anchors.fill: parent
-            active: Boolean(root.viewController
-                            && root.viewController.hasWebEngine)
-            source: active ? Qt.resolvedUrl("SteamWorkshop.qml") : ""
-            onLoaded: if (item)
-                          item.viewController = root.viewController
+            active: root.shouldLoad
+
+            // setSource with initial properties assigns viewController before
+            // SteamWorkshop.qml's Component.onCompleted calls preload().
+            function syncSource() {
+                if (!active) {
+                    setSource("")
+                    return
+                }
+                if (item && item.viewController === root.viewController)
+                    return
+                setSource(Qt.resolvedUrl("SteamWorkshop.qml"),
+                          { viewController: root.viewController })
+            }
         }
 
         EmptyState {
@@ -46,4 +58,8 @@ RowLayout {
             detail: "This build does not include the Steam Workshop web browser."
         }
     }
+
+    Component.onCompleted: loader.syncSource()
+    onViewControllerChanged: loader.syncSource()
+    onShouldLoadChanged: loader.syncSource()
 }

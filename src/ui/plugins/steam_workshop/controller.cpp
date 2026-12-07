@@ -100,6 +100,7 @@ void SteamWorkshopController::preload() {
 void SteamWorkshopController::teardown() {
   if (m_tornDown) return;
   m_tornDown = true;
+  if (m_bridge) m_bridge->setPage(nullptr);
   if (m_web) {
     QMetaObject::invokeMethod(m_web, "stop");
     m_web->setProperty("url", QUrl(QStringLiteral("about:blank")));
@@ -151,7 +152,7 @@ void SteamWorkshopController::navigateHome() {
 }
 
 void SteamWorkshopController::navigateToUrl(const QString& text) {
-  if (text.isEmpty()) return;
+  if (m_tornDown || text.isEmpty()) return;
   auto url = QUrl::fromUserInput(text);
   if (!url.isValid()) return;
   if (!isSteamOrigin(url)) {

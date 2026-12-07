@@ -17,6 +17,7 @@ class PxModRimBridge final : public QObject {
  public:
   PxModRimBridge(SteamWorkshopUiPlugin& plugin, QObject* parent);
   void setPage(QObject* page);
+  QObject* page() const { return m_page; }
   Q_INVOKABLE void call(const QString& requestId, const QString& method,
                         const QString& payload);
  signals:

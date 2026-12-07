@@ -54,7 +54,7 @@ class SteamWorkshopController final : public QmlViewController {
   Q_INVOKABLE void attachWebView(QObject* webView);
   Q_INVOKABLE static bool isSteamOrigin(const QUrl& url);
 
-  void preload() override;
+  Q_INVOKABLE void preload() override;
   void teardown() override;
 
  signals:

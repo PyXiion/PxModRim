@@ -47,7 +47,7 @@ class QmlViewController : public QObject {
   // Called when the rail reveals the view ahead of its first use, and when the
   // window closes. Views that hold resources (web profiles, streams) release
   // them in teardown().
-  virtual void preload() {}
+  Q_INVOKABLE virtual void preload() {}
   // Returns true when the view took focus; AppController then falls back to the
   // mods view so Ctrl+F still lands somewhere useful.
   virtual bool focusSearch() { return false; }

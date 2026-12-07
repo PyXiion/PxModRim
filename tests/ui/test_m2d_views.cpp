@@ -2,6 +2,7 @@
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
+#include <QQmlExpression>
 #include <QQuickItem>
 #include <QSet>
 #include <QStringList>
@@ -25,6 +26,7 @@
 
 #ifdef PX_HAS_STEAM
 #include "core/downloads/steam.hpp"
+#include "ui/plugins/steam_workshop/bridge_obj.hpp"
 #include "ui/plugins/steam_workshop/plugin.hpp"
 #endif
 
@@ -261,9 +263,46 @@ TEST_CASE("AppWindow instantiates every plugin view from AppContext",
   fixture.controller->openRoute(QStringLiteral("modrim://steam_workshop"));
   CHECK(fixture.controller->currentViewIndex() == steam);
 #ifdef PX_HAS_WEBENGINE
-  CHECK(fixture.controller->viewController(steam)
-            ->property("hasWebEngine")
-            .toBool());
+  auto* steamController = fixture.controller->viewController(steam);
+  REQUIRE(steamController != nullptr);
+  CHECK(steamController->property("hasWebEngine").toBool());
+  auto* steamLoader = repeaterItem(repeater, steam);
+  REQUIRE(steamLoader != nullptr);
+  auto* steamView = steamLoader->property("item").value<QObject*>();
+  REQUIRE(steamView != nullptr);
+  auto* innerLoader =
+      steamView->findChild<QObject*>(QStringLiteral("steamWorkshopLoader"));
+  REQUIRE(innerLoader != nullptr);
+  const bool innerReady = QTest::qWaitFor(
+      [innerLoader] {
+        return innerLoader->property("status").toInt() ==
+               static_cast<int>(QQmlComponent::Ready);
+      },
+      5000);
+  REQUIRE(innerReady);
+  auto* workshopView = innerLoader->property("item").value<QObject*>();
+  REQUIRE(workshopView != nullptr);
+  // viewController must exist before SteamWorkshop.qml runs onCompleted, which
+  // is what calls preload().
+  CHECK(workshopView->property("viewController").value<QObject*>() ==
+        steamController);
+  auto* bridge = steamController->property("webBridge").value<QObject*>();
+  REQUIRE(bridge != nullptr);
+  auto* webView =
+      workshopView->findChild<QObject*>(QStringLiteral("workshopWeb"));
+  REQUIRE(webView != nullptr);
+  QQmlExpression scriptCount(qmlContext(webView), webView,
+                             QStringLiteral("userScripts.collection.length"));
+  const int scripts = scriptCount.evaluate().toInt();
+  CHECK_FALSE(scriptCount.hasError());
+  CHECK(scripts > 0);
+  auto* steamBridge = qobject_cast<px::modrim::PxModRimBridge*>(bridge);
+  REQUIRE(steamBridge != nullptr);
+  CHECK(steamBridge->page() == webView);
+  auto* qmlView = dynamic_cast<px::modrim::QmlViewController*>(steamController);
+  REQUIRE(qmlView != nullptr);
+  qmlView->teardown();
+  CHECK(steamBridge->page() == nullptr);
 #else
   CHECK_FALSE(fixture.controller->viewController(steam)
                   ->property("hasWebEngine")

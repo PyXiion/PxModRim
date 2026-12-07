@@ -6,6 +6,8 @@ import PxModRim
 Rectangle {
     id: root
     color: Theme.elevate2
+    implicitWidth: 240
+    Layout.minimumWidth: 180
     property bool downloadEnabled: true
     property var viewController: null
     readonly property var ctrl: viewController

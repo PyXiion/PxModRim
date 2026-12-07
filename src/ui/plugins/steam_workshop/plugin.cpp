@@ -216,6 +216,8 @@ void SteamWorkshopUiPlugin::refreshCachedIds() {
 
 QCoro::Task<Result<QJsonValue>> SteamWorkshopUiPlugin::fetchModDeps(
     QString id) {
+  if (!m_core)
+    co_return std::unexpected(Error{QStringLiteral("Plugin shut down")});
   QUrl url(QStringLiteral("https://deps.modrim.pyxiion.ru/deps"));
   QUrlQuery query;
   query.addQueryItem(QStringLiteral("id"), id);

@@ -34,6 +34,8 @@ Rectangle {
 
     function summary() {
         var m = modelObj
+        if (!m)
+            return "No downloads yet"
         if (m.total === 0)
             return "No downloads yet"
         var parts = [m.updated + " updated", m.unchanged + " up to date"]
@@ -73,30 +75,30 @@ Rectangle {
             Item { Layout.fillWidth: true }
 
             PxButton {
-                visible: modelObj.busy
+                visible: modelObj ? modelObj.busy : false
                 variant: "danger"
                 iconName: "close"
                 text: "Stop"
-                onClicked: panelObj.stop()
+                onClicked: if (panelObj) panelObj.stop()
             }
             PxButton {
-                visible: !modelObj.busy && modelObj.failed > 0
-                text: "Retry failed (" + modelObj.failed + ")"
+                visible: modelObj ? !modelObj.busy && modelObj.failed > 0 : false
+                text: "Retry failed (" + (modelObj ? modelObj.failed : 0) + ")"
                 iconName: "refresh"
-                onClicked: panelObj.retryFailed()
+                onClicked: if (panelObj) panelObj.retryFailed()
             }
             PxButton {
-                visible: !modelObj.busy && modelObj.total > 0
+                visible: modelObj ? !modelObj.busy && modelObj.total > 0 : false
                 variant: "ghost"
                 text: "Clear"
-                onClicked: modelObj.clear()
+                onClicked: if (modelObj) modelObj.clear()
             }
         }
 
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 96
-            visible: modelObj.total > 0
+            visible: modelObj ? modelObj.total > 0 : false
             radius: Theme.radiusMd
             color: Theme.elevate2
 
@@ -113,7 +115,7 @@ Rectangle {
                 onPaint: {
                     var ctx = getContext("2d")
                     ctx.reset()
-                    var h = modelObj.speedHistory
+                    var h = modelObj ? modelObj.speedHistory : []
                     if (h.length < 2) return
                     var peak = Math.max.apply(null, h.concat([1]))
                     var stepX = width / (90 - 1)
@@ -146,7 +148,7 @@ Rectangle {
                 anchors.left: parent.left
                 anchors.top: parent.top
                 anchors.margins: 10
-                text: parent.formatBytes(modelObj.speed) + "/s"
+                text: modelObj ? parent.formatBytes(modelObj.speed) + "/s" : ""
                 color: Theme.textMain
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSizeLg
@@ -157,7 +159,8 @@ Rectangle {
                 anchors.bottom: parent.bottom
                 anchors.margins: 10
                 visible: text.length > 0
-                text: modelObj.phase === "login" ? "Connecting\u2026"
+                text: !modelObj ? ""
+                    : modelObj.phase === "login" ? "Connecting\u2026"
                     : modelObj.phase === "query"
                         ? "Querying mod info\u2026 " + modelObj.resolved + " / " + modelObj.total
                         : ""
@@ -169,7 +172,7 @@ Rectangle {
                 anchors.right: parent.right
                 anchors.top: parent.top
                 anchors.margins: 10
-                text: "Downloaded " + parent.formatBytes(modelObj.bytesDone)
+                text: modelObj ? "Downloaded " + parent.formatBytes(modelObj.bytesDone) : ""
                 color: Theme.textMuted
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSizeSm
@@ -178,31 +181,31 @@ Rectangle {
 
         PxProgressBar {
             Layout.fillWidth: true
-            visible: modelObj.total > 0
+            visible: modelObj ? modelObj.total > 0 : false
             thickness: 6
             from: 0
-            to: Math.max(modelObj.total, 1)
-            value: modelObj.finished
+            to: modelObj ? Math.max(modelObj.total, 1) : 1
+            value: modelObj ? modelObj.finished : 0
         }
 
         RowLayout {
             Layout.fillWidth: true
-            visible: modelObj.total > 0
+            visible: modelObj ? modelObj.total > 0 : false
             spacing: 6
 
             Repeater {
                 model: [
-                    { key: "all", label: "All", count: modelObj.total },
-                    { key: "active", label: "Active", count: modelObj.active },
-                    { key: "updated", label: "Updated", count: modelObj.updated },
-                    { key: "failed", label: "Failed", count: modelObj.failed }
+                    { key: "all", label: "All", count: modelObj ? modelObj.total : 0 },
+                    { key: "active", label: "Active", count: modelObj ? modelObj.active : 0 },
+                    { key: "updated", label: "Updated", count: modelObj ? modelObj.updated : 0 },
+                    { key: "failed", label: "Failed", count: modelObj ? modelObj.failed : 0 }
                 ]
                 PxButton {
                     required property var modelData
-                    variant: modelObj.filter === modelData.key ? "primary" : "ghost"
+                    variant: modelObj && modelObj.filter === modelData.key ? "primary" : "ghost"
                     text: modelData.label + " " + modelData.count
                     implicitHeight: 28
-                    onClicked: modelObj.setFilter(modelData.key)
+                    onClicked: if (modelObj) modelObj.setFilter(modelData.key)
                 }
             }
             Item { Layout.fillWidth: true }
@@ -216,8 +219,8 @@ Rectangle {
             EmptyState {
                 anchors.fill: parent
                 visible: listView.count === 0
-                title: modelObj.total === 0 ? "No downloads yet" : "Nothing in this filter"
-                detail: modelObj.total === 0
+                title: !modelObj || modelObj.total === 0 ? "No downloads yet" : "Nothing in this filter"
+                detail: !modelObj || modelObj.total === 0
                     ? "Updates from the mod list, organizer, header, auto-update and download-source tabs show up here."
                     : ""
             }

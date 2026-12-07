@@ -242,6 +242,14 @@ QCoro::Task<void> WorkshopController::loadPack() {
   self->refreshAndNotify();
 }
 
+QCoro::Task<void> WorkshopController::refreshView() {
+  if (m_routeOpened) {
+    m_routeOpened = false;
+    co_return;
+  }
+  co_await load();
+}
+
 QCoro::Task<void> WorkshopController::load(bool append) {
   if (m_tornDown) co_return;
   if (!configured()) {
@@ -394,6 +402,9 @@ void WorkshopController::openItem(const QString& itemId, const QString& kind) {
   go({kind, itemId});
 }
 void WorkshopController::openRoute(const QStringList& path) {
+  // A deep link can arrive before Workshop.qml's Component.onCompleted refresh.
+  // Let the route own the first load so it is not cancelled by a discover.
+  m_routeOpened = true;
   followRoute(path);
 }
 QCoro::Task<void> WorkshopController::followRoute(QStringList path) {
@@ -414,6 +425,7 @@ QCoro::Task<void> WorkshopController::followRoute(QStringList path) {
     co_await openItemAsync(path[1], path[0]);
     co_return;
   }
+  m_routeOpened = false;
   spdlog::warn("[workshop] unknown route {}",
                buildRoute(QStringLiteral("workshop"), path).toStdString());
 }

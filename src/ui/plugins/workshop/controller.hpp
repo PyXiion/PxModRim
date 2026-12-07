@@ -67,7 +67,7 @@ class WorkshopController final : public QmlViewController {
   QCoro::Task<void> toggleCollectionAsync(bool only = false);
   QCoro::Task<void> updateAllAsync();
 
-  Q_INVOKABLE QCoro::QmlTask refresh() { return load(); }
+  Q_INVOKABLE QCoro::QmlTask refresh() { return refreshView(); }
   Q_INVOKABLE void selectTab(const QString& tab);
   Q_INVOKABLE QCoro::QmlTask filter(QString query, QString version,
                                     QString source, QString sort, QString tag) {
@@ -133,6 +133,7 @@ class WorkshopController final : public QmlViewController {
       QString key,
       std::function<QCoro::Task<workshop::CatalogResult<T>>()> produce,
       std::function<void(const T&)> apply, bool cached = true);
+  QCoro::Task<void> refreshView();
   QCoro::Task<void> loadPack();
   QCoro::Task<void> download(QStringList ids, QStringList collections);
   QCoro::Task<void> installedChanged();
@@ -171,6 +172,7 @@ class WorkshopController final : public QmlViewController {
   workshop::CatalogQuery m_criteria;
   bool m_busy = false;
   bool m_tornDown = false;
+  bool m_routeOpened = false;
   bool m_installedDirty = false;
   int m_generation = 0;
   int m_planning = 0;
@@ -204,8 +206,9 @@ QCoro::Task<void> WorkshopController::runCached(
   const int generation = ++m_generation;
   m_busy = true;
   m_error.clear();
-  m_retry = [self, key, produce, apply, cached] {
-    return self->runCached<T>(key, produce, apply, cached);
+  m_retry = [self, key, produce, apply, cached]() -> QCoro::Task<void> {
+    if (!self || self->m_tornDown) co_return;
+    co_await self->runCached<T>(key, produce, apply, cached);
   };
   emit changed();
   bool shown = false;
