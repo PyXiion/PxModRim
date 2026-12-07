@@ -39,8 +39,10 @@ RowLayout {
 
             // setSource with initial properties assigns viewController before
             // SteamWorkshop.qml's Component.onCompleted calls preload().
+            // Decision uses shouldLoad, not active: the active binding may not
+            // have re-evaluated yet when the change handler runs.
             function syncSource() {
-                if (!active) {
+                if (!root.shouldLoad) {
                     setSource("")
                     return
                 }
