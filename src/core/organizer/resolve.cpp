@@ -88,6 +88,9 @@ class Resolver {
 
 bool matchesQuery(const ModLeaf& leaf, const QString& providerId,
                   const TreeQuery& query, const QString& text) {
+  if (query.visibleUuids && !query.visibleUuids->contains(leaf.uuid)) {
+    return false;
+  }
   if (query.status == StatusFilter::kActive && !leaf.enabled) {
     return false;
   }
@@ -186,7 +189,8 @@ struct TreeBuilder {
 
 bool TreeQuery::isEmpty() const {
   return text.trimmed().isEmpty() && tagIds.isEmpty() &&
-         status == StatusFilter::kAll && providerIds.isEmpty();
+         status == StatusFilter::kAll && providerIds.isEmpty() &&
+         !visibleUuids.has_value();
 }
 
 TreeQuery TreeFilter::query(const QString& text) const {

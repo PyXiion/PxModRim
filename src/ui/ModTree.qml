@@ -14,7 +14,26 @@ Rectangle {
     property var dropTarget: null
     property var tagEditor: null
 
+    // Injected by WorkspaceView; the fallbacks keep OrganizerViewPanel working
+    // until it is retired.
+    property var controller: null
+    property var treeModel: null
+    readonly property var panel: controller !== null && controller !== undefined
+        ? controller
+        : (typeof organizerPanel !== "undefined" ? organizerPanel : null)
+    readonly property var treeSource: treeModel !== null && treeModel !== undefined
+        ? treeModel
+        : (typeof modTreeModel !== "undefined" ? modTreeModel : null)
+    // Split mode: dragging a mod out of the tree hands it to the active-order
+    // pane instead of dropping on a folder.
+    readonly property bool externalDrag: controller !== null && controller !== undefined
+        && controller.viewMode === "split"
+
     function openTags() {
+        if (controller !== null && controller !== undefined) {
+            controller.openTags()
+            return
+        }
         if (!tagEditor)
             tagEditor = tagEditorComponent.createObject(root)
         if (tagEditor)
@@ -23,18 +42,18 @@ Rectangle {
 
     function expandAll() {
         tree.expandRecursively()
-        organizerPanel.persistAllCollapsed(false)
+        panel.persistAllCollapsed(false)
     }
 
     function collapseAll() {
         tree.collapseRecursively()
         root.anchorKey = ""
         root.focusedKey = ""
-        organizerPanel.persistAllCollapsed(true)
+        panel.persistAllCollapsed(true)
     }
 
     function restoreExpansion() {
-        var indexes = organizerPanel.expandedIndexes()
+        var indexes = panel.expandedIndexes()
         for (var i = 0; i < indexes.length; ++i) {
             var row = tree.rowAtIndex(indexes[i])
             if (row >= 0 && !tree.isExpanded(row))
@@ -44,8 +63,8 @@ Rectangle {
 
     function clickRow(index, row, modifiers) {
         var range = []
-        var key = modTreeModel.data(index, Qt.UserRole + 2)
-        var anchorRow = tree.rowAtIndex(modTreeModel.indexForKey(root.anchorKey))
+        var key = root.treeSource.data(index, Qt.UserRole + 2)
+        var anchorRow = tree.rowAtIndex(root.treeSource.indexForKey(root.anchorKey))
         if ((modifiers & Qt.ShiftModifier) && anchorRow >= 0) {
             var from = Math.min(anchorRow, row)
             var to = Math.max(anchorRow, row)
@@ -55,7 +74,7 @@ Rectangle {
             root.anchorKey = key
         }
         root.focusedKey = key
-        organizerPanel.selectRow(index, modifiers, range)
+        panel.selectRow(index, modifiers, range)
         tree.forceActiveFocus()
     }
 
@@ -65,7 +84,7 @@ Rectangle {
             tree.collapse(row)
         else
             tree.expand(row)
-        organizerPanel.persistCollapsed(index, collapsed)
+        panel.persistCollapsed(index, collapsed)
         if (!collapsed)
             root.restoreExpansion()
     }
@@ -78,7 +97,7 @@ Rectangle {
     }
 
     function activeRow() {
-        var row = tree.rowAtIndex(modTreeModel.indexForKey(root.focusedKey))
+        var row = tree.rowAtIndex(root.treeSource.indexForKey(root.focusedKey))
         if (row < 0)
             root.focusedKey = ""
         return row
@@ -90,8 +109,8 @@ Rectangle {
         if (tree.rows !== 1)
             return false
         var idx = tree.index(0, 0)
-        return modTreeModel.data(idx, Qt.UserRole + 1) === "ungrouped"
-            && modTreeModel.data(idx, Qt.UserRole + 7) === 0
+        return root.treeSource.data(idx, Qt.UserRole + 1) === "ungrouped"
+            && root.treeSource.data(idx, Qt.UserRole + 7) === 0
     }
 
     function selectAll() {
@@ -100,14 +119,16 @@ Rectangle {
         var all = []
         for (var r = 0; r < tree.rows; ++r)
             all.push(tree.index(r, 0))
-        organizerPanel.selectRow(all[0], Qt.NoModifier, [])
-        organizerPanel.selectRow(all[all.length - 1], Qt.ShiftModifier, all)
-        root.anchorKey = modTreeModel.data(all[0], Qt.UserRole + 2)
-        root.focusedKey = modTreeModel.data(all[all.length - 1], Qt.UserRole + 2)
+        panel.selectRow(all[0], Qt.NoModifier, [])
+        panel.selectRow(all[all.length - 1], Qt.ShiftModifier, all)
+        root.anchorKey = root.treeSource.data(all[0], Qt.UserRole + 2)
+        root.focusedKey = root.treeSource.data(all[all.length - 1], Qt.UserRole + 2)
     }
 
+    Component.onCompleted: Qt.callLater(root.restoreExpansion)
+
     Connections {
-        target: modTreeModel
+        target: root.treeSource
         function onDataChanged() { root.modelRevision++ }
         function onRowsInserted() { root.modelRevision++ }
         function onRowsRemoved() { root.modelRevision++ }
@@ -126,7 +147,7 @@ Rectangle {
         anchors.leftMargin: 8
         anchors.rightMargin: 8
         clip: true
-        model: modTreeModel
+        model: root.treeSource
         columnWidthProvider: function() { return tree.width }
         onWidthChanged: forceLayout()
         boundsBehavior: Flickable.StopAtBounds
@@ -156,14 +177,14 @@ Rectangle {
                 }
                 event.accepted = true
             } else if (event.key === Qt.Key_Space && row >= 0) {
-                organizerPanel.toggleCheck(tree.index(row, 0))
+                panel.toggleCheck(tree.index(row, 0))
                 event.accepted = true
             } else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && row >= 0) {
                 var enterIndex = tree.index(row, 0)
                 if (tree.hasChildren(row))
                     root.toggleRow(enterIndex, row)
                 else
-                    organizerPanel.toggleCheck(enterIndex)
+                    panel.toggleCheck(enterIndex)
                 event.accepted = true
             } else if (event.key === Qt.Key_A && (event.modifiers & Qt.ControlModifier)) {
                 root.selectAll()
@@ -243,8 +264,8 @@ Rectangle {
                         Accessible.role: Accessible.CheckBox
                         Accessible.name: (item.model.checkState === Qt.Checked ? "Disable " : "Enable ") + item.model.name
                         Accessible.checked: item.model.checkState === Qt.Checked
-                        onClicked: organizerPanel.toggleCheck(tree.index(item.row, 0))
-                        Accessible.onPressAction: organizerPanel.toggleCheck(tree.index(item.row, 0))
+                        onClicked: panel.toggleCheck(tree.index(item.row, 0))
+                        Accessible.onPressAction: panel.toggleCheck(tree.index(item.row, 0))
                     }
                 }
 
@@ -264,6 +285,7 @@ Rectangle {
                 Text {
                     text: item.model.name || ""
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 48
                     color: item.model.kind === "ungrouped" || (item.model.kind === "mod" && item.model.checkState !== Qt.Checked)
                            ? Theme.textMuted : Theme.textMain
                     font.family: Theme.fontFamily
@@ -274,6 +296,13 @@ Rectangle {
                 }
 
                 PxBadge {
+                    visible: item.model.kind === "mod" && item.model.loadIndex > 0
+                    text: "#" + item.model.loadIndex
+                    textColor: Theme.textMuted
+                    fillColor: Theme.elevate4
+                }
+
+                PxBadge {
                     visible: !!item.model.hasRule
                     text: "Auto"
                     textColor: Theme.warning
@@ -281,7 +310,9 @@ Rectangle {
                 }
 
                 PxBadge {
+                    // Narrow panes (split at 900px) keep the name readable.
                     visible: item.model.kind === "mod" && !!item.model.providerLabel
+                             && item.width >= 320
                     outlined: true
                     text: item.model.providerLabel || ""
                     accent: item.model.providerColor || Theme.border
@@ -290,6 +321,7 @@ Rectangle {
 
                 PxBadge {
                     visible: item.model.kind === "mod" && !!item.model.modVersion
+                             && item.width >= 430
                     text: item.model.modVersion || ""
                 }
 
@@ -326,6 +358,18 @@ Rectangle {
                 }
             }
 
+            // External drag source for split mode: the pane on the right
+            // receives the uuid and inserts the mod at the hovered row.
+            Item {
+                id: treeDragItem
+                anchors.fill: parent
+                visible: false
+                Drag.active: false
+                Drag.dragType: Drag.Automatic
+                Drag.supportedActions: Qt.MoveAction
+                Drag.proposedAction: Qt.MoveAction
+            }
+
             MouseArea {
                 id: rowMouse
                 anchors.fill: parent
@@ -343,7 +387,7 @@ Rectangle {
                     dragging = false
                     pendingSingle = false
                     if (mouse.button === Qt.RightButton) {
-                        organizerPanel.contextMenu(tree.index(item.row, 0))
+                        panel.contextMenu(tree.index(item.row, 0))
                         return
                     }
                     if (mouse.modifiers === Qt.NoModifier && item.model.selected)
@@ -360,12 +404,18 @@ Rectangle {
                     var pos = rowMouse.mapToItem(tree.contentItem, mouse.x, mouse.y)
                     var cell = tree.cellAtPosition(Qt.point(pos.x, pos.y))
                     var target = cell.y >= 0 ? tree.index(cell.y, 0) : null
-                    root.dropTarget = target !== null && organizerPanel.canDrop(tree.index(item.row, 0), target) ? target : null
+                    root.dropTarget = target !== null && panel.canDrop(tree.index(item.row, 0), target) ? target : null
                     root.dropRow = root.dropTarget !== null ? cell.y : -1
+                    if (root.externalDrag && item.model.kind === "mod") {
+                        treeDragItem.Drag.mimeData = { "text/plain": item.model.uuid }
+                        treeDragItem.Drag.hotSpot.x = 12
+                        treeDragItem.Drag.hotSpot.y = item.height / 2
+                        treeDragItem.Drag.startDrag()
+                    }
                 }
                 onReleased: function(mouse) {
                     if (dragging && root.dropTarget !== null)
-                        organizerPanel.dropOn(tree.index(item.row, 0), root.dropTarget)
+                        panel.dropOn(tree.index(item.row, 0), root.dropTarget)
                     else if (!dragging && pendingSingle)
                         root.clickRow(tree.index(item.row, 0), item.row, Qt.NoModifier)
                     dragging = false
@@ -390,19 +440,19 @@ Rectangle {
     Component {
         id: tagEditorComponent
         TagEditor {
-            tagRows: organizerPanel ? organizerPanel.tagRows : []
-            selectedCount: organizerPanel ? organizerPanel.selectedTagCount : 0
-            errorMessage: organizerPanel ? organizerPanel.editorError : ""
-            onCreateRequested: (name, color) => organizerPanel.createTag(name, color)
-            onUpdateRequested: (id, name, color) => organizerPanel.updateTag(id, name, color)
-            onDeleteRequested: id => organizerPanel.deleteTag(id)
-            onAssignmentRequested: (id, add) => organizerPanel.assignTag(id, add)
+            tagRows: panel ? panel.tagRows : []
+            selectedCount: panel ? panel.selectedTagCount : 0
+            errorMessage: panel ? panel.editorError : ""
+            onCreateRequested: (name, color) => panel.createTag(name, color)
+            onUpdateRequested: (id, name, color) => panel.updateTag(id, name, color)
+            onDeleteRequested: id => panel.deleteTag(id)
+            onAssignmentRequested: (id, add) => panel.assignTag(id, add)
         }
     }
 
 
     Connections {
-        target: organizerPanel
+        target: panel
         function onTagCreated() {
             if (root.tagEditor)
                 root.tagEditor.clearInputs()
@@ -412,12 +462,12 @@ Rectangle {
     EmptyState {
         anchors.centerIn: parent
         width: parent.width - 48
-        visible: organizerPanel && (!organizerPanel.ready || tree.rows === 0 || root.noModsInstalled)
-        iconName: organizerPanel && organizerPanel.ready ? "empty" : ""
-        title: !organizerPanel || !organizerPanel.ready ? "Loading organizer…"
+        visible: panel && (!panel.ready || tree.rows === 0 || root.noModsInstalled)
+        iconName: panel && panel.ready ? "empty" : ""
+        title: !panel || !panel.ready ? "Loading organizer…"
                : root.noModsInstalled ? "No mods installed"
                : "No mods match this filter"
-        detail: organizerPanel && organizerPanel.ready && !root.noModsInstalled
+        detail: panel && panel.ready && !root.noModsInstalled
                 ? "Try a different filter or search." : ""
     }
 }

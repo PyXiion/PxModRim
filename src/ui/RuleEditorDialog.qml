@@ -19,6 +19,9 @@ PxDialog {
     bottomPadding: 1
     closePolicy: Popup.CloseOnEscape
 
+    // Injected by WorkspaceView; the fallback keeps the QWidget-hosted editor
+    // working until OrganizerViewPanel is retired.
+    property var controller: null
     readonly property alias editor: editorView
 
     function openEditor() {
@@ -48,6 +51,7 @@ PxDialog {
             objectName: "ruleEditorContent"
             anchors.fill: parent
             embedded: true
+            controller: root.controller
             onCancelRequested: root.reject()
         }
     }
@@ -71,7 +75,9 @@ PxDialog {
     // The organizer panel reports a successful save; that is the dialog's
     // accept, in both the pure-QML shell and the QWidget-hosted editor.
     Connections {
-        target: typeof organizerPanel !== "undefined" ? organizerPanel : null
+        target: root.controller !== null && root.controller !== undefined
+            ? root.controller
+            : (typeof organizerPanel !== "undefined" ? organizerPanel : null)
 
         function onRulesSaved() { root.accept() }
     }

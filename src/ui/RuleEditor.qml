@@ -19,11 +19,17 @@ FocusScope {
     // Escape/Cancel in the host dialog: RuleEditorDialog maps this to reject().
     signal cancelRequested()
 
-    readonly property bool hasOrganizer: typeof organizerPanel !== "undefined" && organizerPanel !== null
+    // Injected by WorkspaceView; the fallback keeps the QWidget-hosted editor
+    // working until OrganizerViewPanel is retired.
+    property var controller: null
+    readonly property var panel: controller !== null && controller !== undefined
+        ? controller
+        : (typeof organizerPanel !== "undefined" ? organizerPanel : null)
+    readonly property bool hasOrganizer: panel !== null
 
-    property var ruleRows: hasOrganizer ? organizerPanel.ruleRows : []
-    property var ruleFolders: hasOrganizer ? organizerPanel.ruleFolders : []
-    property string errorMessage: hasOrganizer ? organizerPanel.editorError : ""
+    property var ruleRows: hasOrganizer ? panel.ruleRows : []
+    property var ruleFolders: hasOrganizer ? panel.ruleFolders : []
+    property string errorMessage: hasOrganizer ? panel.editorError : ""
 
 
     readonly property var fieldOptions: [
@@ -44,7 +50,7 @@ FocusScope {
     property bool previewPending: false
 
     function schedulePreview() {
-        if (!opened || loadingDraft || !hasOrganizer || !organizerPanel.visible || !organizerPanel.ready)
+        if (!opened || loadingDraft || !hasOrganizer || !panel.ready)
             return
         previewRevision++
         previewPending = true
@@ -55,8 +61,8 @@ FocusScope {
         id: previewTimer
         interval: 100
         onTriggered: {
-            if (root.opened && root.hasOrganizer && organizerPanel.visible && organizerPanel.ready)
-                organizerPanel.requestRulePreview(root.draftRules(), root.previewRevision)
+            if (root.opened && root.hasOrganizer && root.panel.ready)
+                root.panel.requestRulePreview(root.draftRules(), root.previewRevision)
         }
     }
 
@@ -175,15 +181,15 @@ FocusScope {
 
     function submitRules() {
         if (hasOrganizer)
-            organizerPanel.saveRules(draftRules())
+            root.panel.saveRules(draftRules())
     }
 
 
     Connections {
-        target: root.hasOrganizer ? organizerPanel : null
+        target: root.hasOrganizer ? root.panel : null
         function onRulesSaved() {
             if (root.hasOrganizer)
-                organizerPanel.closeRules()
+                root.panel.closeRules()
         }
         function onRulePreviewReady(revision, result) {
             if (root.opened && revision === root.previewRevision) {
@@ -250,7 +256,7 @@ FocusScope {
                 variant: "secondary"
                 enabled: !root.draftDirty
                 tooltip: "Add the built-in set of common folders and rules"
-                onClicked: if (root.hasOrganizer) organizerPanel.addStandardRules()
+                onClicked: if (root.hasOrganizer) root.panel.addStandardRules()
             }
 
             Item { Layout.fillWidth: true }
@@ -476,8 +482,8 @@ FocusScope {
                 variant: "ghost"
                 onClicked: {
                     root.cancelRequested()
-                    if (root.hasOrganizer && organizerPanel.closeRules)
-                        organizerPanel.closeRules()
+                    if (root.hasOrganizer)
+                        root.panel.closeRules()
                 }
             }
 

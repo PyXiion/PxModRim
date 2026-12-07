@@ -57,7 +57,8 @@ class ModTreeModel : public QAbstractItemModel {
     kWarningTooltipRole,
     kTagsRole,
     kProviderLabelRole,
-    kModVersionRole
+    kModVersionRole,
+    kLoadIndexRole
   };
   using SummaryFor =
       std::function<std::optional<view::ModDiagnosticsView>(const QString&)>;
@@ -74,7 +75,8 @@ class ModTreeModel : public QAbstractItemModel {
   bool filtering() const;
   void setTree(organizer::FolderNode root, const organizer::ModsByUuid& mods,
                const QHash<QString, QString>& providerColors, bool filtering,
-               const QHash<qint64, organizer::Tag>& tags = {});
+               const QHash<qint64, organizer::Tag>& tags = {},
+               const QStringList& activeUuids = {});
   void refreshDiagnostics();
   TreeNode* nodeAt(const QModelIndex& index) const;
   Q_INVOKABLE QModelIndex indexForKey(const QString& key) const;
@@ -96,6 +98,7 @@ class ModTreeModel : public QAbstractItemModel {
   bool m_filtering = false;
   QHash<QString, QString> m_providerColors;
   QHash<QString, QVariantList> m_tagRows;
+  QHash<QString, int> m_loadIndices;
   QSet<QString> m_selected;
 };
 

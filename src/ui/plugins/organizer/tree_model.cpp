@@ -208,6 +208,8 @@ QVariant ModTreeModel::data(const QModelIndex& index, int role) const {
       return leaf.packageId.has_value();
     case kTagsRole:
       return m_tagRows.value(leaf.packageId.value_or(QString{}));
+    case kLoadIndexRole:
+      return m_loadIndices.value(leaf.uuid, 0);
     default:
       break;
   }
@@ -244,7 +246,8 @@ QHash<int, QByteArray> ModTreeModel::roleNames() const {
           {kWarningTooltipRole, "warningTooltip"},
           {kCanPlaceRole, "canPlace"},
           {kSelectedRole, "selected"},
-          {kTagsRole, "tags"}};
+          {kTagsRole, "tags"},
+          {kLoadIndexRole, "loadIndex"}};
 }
 
 bool ModTreeModel::filtering() const { return m_filtering; }
@@ -253,7 +256,11 @@ void ModTreeModel::setTree(organizer::FolderNode root,
                            const organizer::ModsByUuid& mods,
                            const QHash<QString, QString>& providerColors,
                            bool filtering,
-                           const QHash<qint64, organizer::Tag>& tags) {
+                           const QHash<qint64, organizer::Tag>& tags,
+                           const QStringList& activeUuids) {
+  m_loadIndices.clear();
+  for (qsizetype i = 0; i < activeUuids.size(); ++i)
+    m_loadIndices.insert(activeUuids[i], static_cast<int>(i + 1));
   auto payload = std::make_unique<organizer::FolderNode>(std::move(root));
   auto fresh = build(*payload, mods, filtering);
   m_providerColors = providerColors;

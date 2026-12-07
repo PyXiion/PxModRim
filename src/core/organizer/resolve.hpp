@@ -31,6 +31,9 @@ struct TreeQuery {
   QSet<qint64> tagIds;
   StatusFilter status = StatusFilter::kAll;
   QSet<QString> providerIds;
+  // When set, only these uuids stay visible. The sidebar computes the set, so
+  // status, source, folder and tag filters need no separate query fields here.
+  std::optional<QSet<QString>> visibleUuids;
 
   bool isEmpty() const;
 };

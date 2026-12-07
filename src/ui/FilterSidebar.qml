@@ -9,6 +9,9 @@ Rectangle {
     id: root
 
     property var model: null
+    // Kept in sync with the controller so a filter set elsewhere (StatusBar,
+    // context menu) highlights the matching row.
+    property int currentIndex: 0
     signal activated(int index)
 
     color: Theme.elevate2
@@ -22,7 +25,8 @@ Rectangle {
         clip: true
         spacing: 2
         model: root.model
-        currentIndex: 0
+        currentIndex: root.currentIndex
+        onCurrentIndexChanged: root.currentIndex = currentIndex
         section.property: "sectionName"
         section.delegate: Item {
             width: filters.width

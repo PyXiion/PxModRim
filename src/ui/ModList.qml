@@ -7,16 +7,32 @@ Rectangle {
     color: Theme.elevate1
     clip: true
 
-    property bool keyboardActive: modListHasFocus && listView.activeFocus
-    readonly property bool compactMode: Boolean(modListPanel && modListPanel.compactMode)
-    readonly property int rowHeight: compactMode ? 32 : 52
-    readonly property int rowStride: compactMode ? 34 : 54
+    // Injected by WorkspaceView; the fallbacks keep ModListPanel working until
+    // it is retired.
+    property var controller: null
+    property var listModel: null
+    property bool isSplitActivePane: false
+    property bool keyboardActive: listView.activeFocus
+
+    readonly property var panel: controller !== null && controller !== undefined
+        ? controller
+        : (typeof modListPanel !== "undefined" ? modListPanel : null)
+    readonly property var proxy: listModel !== null && listModel !== undefined
+        ? listModel
+        : (typeof modListModel !== "undefined" ? modListModel : null)
+    readonly property bool compactMode: Boolean(panel && panel.compactMode)
+    // Split mode can leave this pane ~300px wide; the single-line layout keeps
+    // names readable there without the user toggling compact mode.
+    readonly property bool narrow: width < 380
+    readonly property bool compactRows: compactMode || narrow
+    readonly property int rowHeight: compactRows ? 32 : 52
+    readonly property int rowStride: compactRows ? 34 : 54
     ListView {
         id: listView
         objectName: "listView"
         anchors.fill: parent
         spacing: 2
-        model: modListModel
+        model: root.proxy
         delegate: dragDelegate
         boundsBehavior: Flickable.StopAtBounds
         flickDeceleration: 2000
@@ -83,6 +99,40 @@ Rectangle {
         }
     }
 
+    // Split mode: mods dragged out of the tree land at the hovered row.
+    DropArea {
+        id: splitDrop
+        objectName: "splitDropArea"
+        anchors.fill: parent
+        enabled: root.isSplitActivePane
+        property int targetRow: -1
+
+        onEntered: (drag) => targetRow = root.insertionRowForY(drag.y)
+        onPositionChanged: (drag) => targetRow = root.insertionRowForY(drag.y)
+        onExited: targetRow = -1
+        onDropped: (drop) => {
+            var uuid = drop.getDataAsString("text/plain")
+            var row = root.insertionRowForY(drop.y)
+            targetRow = -1
+            if (uuid && row >= 0 && root.panel)
+                root.panel.activateModAt(uuid, row)
+            drop.acceptProposedAction()
+        }
+
+        Rectangle {
+            visible: splitDrop.containsDrag && splitDrop.targetRow >= 0
+            x: 0
+            y: {
+                var rowItem = listView.itemAtIndex(splitDrop.targetRow)
+                return rowItem ? rowItem.y - listView.contentY : 0
+            }
+            width: listView.width
+            height: 2
+            color: Theme.primary
+            z: 998
+        }
+    }
+
     EmptyState {
         objectName: "emptyStateText"
         anchors.fill: parent
@@ -111,7 +161,7 @@ Rectangle {
     }
 
     Connections {
-        target: modListModel
+        target: root.proxy
         function onLayoutChanged() { root.reconcileSelection() }
         function onModelReset() { root.reconcileSelection() }
         function onRowsMoved() { root.reconcileSelection() }
@@ -175,7 +225,7 @@ Rectangle {
     }
 
     Rectangle {
-        visible: dragProxy.visible && listView.dragTargetIndex >= 0 && (modListModel ? listView.dragTargetIndex < modListModel.activeCount : true)
+        visible: dragProxy.visible && listView.dragTargetIndex >= 0 && (root.proxy ? listView.dragTargetIndex < root.proxy.activeCount : true)
         x: 0
         y: {
             var targetItem = listView.itemAtIndex(listView.dragTargetIndex)
@@ -205,9 +255,9 @@ Rectangle {
 
             color: {
                 var highlighted = false
-                if (modListPanel) {
-                    modListPanel.highlightRevision // re-evaluate when highlights change
-                    highlighted = modListPanel.isHighlighted(model.uuid)
+                if (root.panel) {
+                    root.panel.highlightRevision // re-evaluate when highlights change
+                    highlighted = root.panel.isHighlighted(model.uuid)
                 }
                 if (listView.selectedIndices.indexOf(index) >= 0)
                     return highlighted
@@ -236,7 +286,7 @@ Rectangle {
                     if (mouse.button === Qt.RightButton) {
                         if (listView.selectedUuids.indexOf(model.uuid) < 0)
                             root.selectRow(index, model.uuid, Qt.NoModifier)
-                        modListPanel.showContextMenu(listView.selectedUuids)
+                        root.panel.showContextMenu(listView.selectedUuids)
                         return
                     }
                     root.selectRow(index, model.uuid, mouse.modifiers)
@@ -256,13 +306,13 @@ Rectangle {
                     height: 16
                     sourceSize.width: 16
                     sourceSize.height: 16
-                    opacity: (modListModel && modListModel.isFiltered) ? Theme.disabledOpacity : 1.0
+                    opacity: (root.proxy && root.proxy.isFiltered) ? Theme.disabledOpacity : 1.0
                     source: "image://icons/grip?color=" + encodeURIComponent(
-                        (modListModel && modListModel.isFiltered) ? Theme.textDim : Theme.textMuted)
+                        (root.proxy && root.proxy.isFiltered) ? Theme.textDim : Theme.textMuted)
                 }
 
                 Loader {
-                    active: Boolean(modListModel && modListModel.isFiltered)
+                    active: Boolean(root.proxy && root.proxy.isFiltered)
                     sourceComponent: PxToolTip {
                         text: "Clear search and filters to reorder"
                         visible: dragArea.containsMouse
@@ -275,7 +325,7 @@ Rectangle {
                     anchors.fill: parent
                     hoverEnabled: true
                     preventStealing: true
-                    cursorShape: (modListModel && modListModel.isFiltered)
+                    cursorShape: (root.proxy && root.proxy.isFiltered)
                         ? Qt.ArrowCursor
                         : (pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor)
 
@@ -284,7 +334,7 @@ Rectangle {
 
                     onPressed: (mouse) => {
                         root.selectRow(index, model.uuid, mouse.modifiers)
-                        if (modListModel && modListModel.isFiltered)
+                        if (root.proxy && root.proxy.isFiltered)
                             return
                         var point = dragArea.mapToItem(root, mouse.x, mouse.y)
                         pressRootX = point.x
@@ -349,8 +399,7 @@ Rectangle {
                         listView.dragSourceIndex = -1
                         listView.dragTargetIndex = -1
                         if (shouldMove) {
-                            modListPanel.moveRow(sourceIndex, targetIndex)
-                            modListPanel.dragEnded()
+                            root.panel.moveRow(sourceIndex, targetIndex)
                         }
                     }
 
@@ -403,18 +452,18 @@ Rectangle {
                     Accessible.checked: model.checkState === Qt.Checked
                     onClicked: (mouse) => {
                         root.selectRow(index, model.uuid, mouse.modifiers)
-                        modListPanel.toggleCheck(index)
+                        root.toggleCheckAt(index)
                     }
                     Accessible.onPressAction: {
                         root.selectRow(index, model.uuid, Qt.NoModifier)
-                        modListPanel.toggleCheck(index)
+                        root.toggleCheckAt(index)
                     }
                 }
             }
 
             // ── Avatar (hidden in compact mode) ──
             Rectangle {
-                visible: !root.compactMode
+                visible: !root.compactRows
                 x: 88; y: 8; width: 36; height: 36
                 radius: Theme.radiusSm
                 color: model.providerColor || Theme.elevate3
@@ -431,7 +480,7 @@ Rectangle {
 
             // ── Standard 2-line layout (name + packageId) ──
             Column {
-                visible: !root.compactMode
+                visible: !root.compactRows
                 x: 132; y: 8
                 width: parent.width - badgesRow.width - 142
                 spacing: 1
@@ -461,7 +510,7 @@ Rectangle {
 
             // ── Compact single-line layout ──
             Row {
-                visible: root.compactMode
+                visible: root.compactRows
                 x: 92
                 width: parent.width - badgesRow.width - 102
                 anchors.verticalCenter: parent.verticalCenter
@@ -510,7 +559,7 @@ Rectangle {
                     visible: active
                     anchors.verticalCenter: parent.verticalCenter
                     sourceComponent: PxBadge {
-                        compact: root.compactMode
+                        compact: root.compactRows
                         text: model.startupImpactText
                         textColor: Theme.onAccent
                         fillColor: model.startupImpactColor
@@ -519,9 +568,9 @@ Rectangle {
                 }
 
                 PxBadge {
-                    visible: !!model.providerLabel
+                    visible: !!model.providerLabel && root.width >= 360
                     anchors.verticalCenter: parent.verticalCenter
-                    compact: root.compactMode
+                    compact: root.compactRows
                     outlined: true
                     text: model.providerLabel || ""
                     accent: model.providerColor || Theme.border
@@ -529,9 +578,9 @@ Rectangle {
                 }
 
                 PxBadge {
-                    visible: !!model.modVersion
+                    visible: !!model.modVersion && root.width >= 420
                     anchors.verticalCenter: parent.verticalCenter
-                    compact: root.compactMode
+                    compact: root.compactRows
                     text: model.modVersion || ""
                 }
 
@@ -589,7 +638,7 @@ Rectangle {
         sequences: ["Return", "Space"]
         context: Qt.WindowShortcut
         enabled: root.keyboardActive
-        onActivated: modListPanel.toggleChecked(listView.selectedIndices)
+        onActivated: root.toggleCheckedRows(listView.selectedIndices)
     }
     Shortcut {
         sequence: "Ctrl+A"
@@ -600,7 +649,7 @@ Rectangle {
             var uuids = []
             for (var i = 0; i < listView.count; ++i) {
                 indices.push(i)
-                uuids.push(modListPanel.uuidAt(i))
+                uuids.push(root.panel.uuidAt(i))
             }
             listView.selectedIndices = indices
             listView.selectedUuids = uuids
@@ -608,8 +657,7 @@ Rectangle {
             listView.anchorUuid = uuids.length > 0 ? uuids[uuids.length - 1] : ""
             listView.currentIndex = listView.count - 1
             listView.currentUuid = listView.anchorUuid
-            if (listView.currentUuid)
-                modListPanel.modSelected(listView.currentUuid)
+            root.publishSelection(listView.currentUuid)
         }
     }
 
@@ -620,7 +668,7 @@ Rectangle {
         var rangeUuids = []
         for (var row = start; row <= end; ++row) {
             range.push(row)
-            rangeUuids.push(modListPanel.uuidAt(row))
+            rangeUuids.push(root.panel.uuidAt(row))
         }
         listView.selectedIndices = range
         listView.selectedUuids = rangeUuids
@@ -654,7 +702,56 @@ Rectangle {
 
         listView.currentIndex = index
         listView.currentUuid = uuid
-        modListPanel.modSelected(uuid)
+        root.publishSelection(uuid)
+    }
+
+    // The selected set is shared with the tree and the bulk bar, so hand the
+    // controller every selected uuid, not just the clicked one.
+    function publishSelection(primary) {
+        if (root.controller) {
+            root.controller.applySelection(
+                listView.selectedUuids, primary || "")
+            return
+        }
+        if (primary)
+            root.panel.modSelected(primary)
+    }
+
+    // Tree-driven selection arrives through the controller; mirror it into the
+    // rows so highlights and the bulk actions agree.
+    function syncFromController() {
+        if (!root.controller)
+            return
+        var uuids = root.controller.selectedUuids
+        if (!uuids)
+            return
+        if (uuids.join("\u0000") === listView.selectedUuids.join("\u0000"))
+            return
+        var indices = []
+        for (var i = 0; i < uuids.length; ++i) {
+            var row = root.panel.rowForUuid(uuids[i])
+            if (row >= 0)
+                indices.push(row)
+        }
+        if (indices.length !== uuids.length)
+            return
+        listView.selectedUuids = uuids.slice()
+        listView.selectedIndices = indices
+        var primary = root.controller.selectedUuid
+        if (primary) {
+            var currentRow = root.panel.rowForUuid(primary)
+            if (currentRow >= 0) {
+                listView.currentIndex = currentRow
+                listView.currentUuid = primary
+                listView.anchorIndex = currentRow
+                listView.anchorUuid = primary
+            }
+        }
+    }
+
+    Connections {
+        target: root.controller
+        function onSelectionChanged() { root.syncFromController() }
     }
 
     function revealRow(index, uuid) {
@@ -667,7 +764,7 @@ Rectangle {
         if (newIndex < 0 || newIndex >= listView.count)
             return
 
-        var uuid = modListPanel.uuidAt(newIndex)
+        var uuid = root.panel.uuidAt(newIndex)
         if (extend) {
             if (listView.anchorIndex < 0) {
                 listView.anchorIndex = newIndex
@@ -684,7 +781,7 @@ Rectangle {
         listView.currentIndex = newIndex
         listView.currentUuid = uuid
         listView.positionViewAtIndex(newIndex, ListView.Contain)
-        modListPanel.modSelected(uuid)
+        root.publishSelection(uuid)
     }
 
     function reconcileSelection() {
@@ -692,7 +789,7 @@ Rectangle {
         var uuids = []
         for (var i = 0; i < listView.selectedUuids.length; ++i) {
             var uuid = listView.selectedUuids[i]
-            var row = modListPanel.rowForUuid(uuid)
+            var row = root.panel.rowForUuid(uuid)
             if (row >= 0) {
                 indices.push(row)
                 uuids.push(uuid)
@@ -701,22 +798,23 @@ Rectangle {
         listView.selectedIndices = indices
         listView.selectedUuids = uuids
 
-        var currentRow = listView.currentUuid ? modListPanel.rowForUuid(listView.currentUuid) : -1
+        var currentRow = listView.currentUuid ? root.panel.rowForUuid(listView.currentUuid) : -1
         if (currentRow < 0 && indices.length > 0) {
             currentRow = indices[0]
             listView.currentUuid = uuids[0]
-            modListPanel.modSelected(listView.currentUuid)
+            root.publishSelection(listView.currentUuid)
         } else if (currentRow < 0) {
+            // No primary row here. Selection is shared with the tree and the
+            // details pane, so an empty list never clears it.
             listView.currentIndex = -1
             listView.currentUuid = ""
             listView.anchorIndex = -1
             listView.anchorUuid = ""
-            modListPanel.modSelected("")
             return
         }
         listView.currentIndex = currentRow
 
-        var anchorRow = listView.anchorUuid ? modListPanel.rowForUuid(listView.anchorUuid) : -1
+        var anchorRow = listView.anchorUuid ? root.panel.rowForUuid(listView.anchorUuid) : -1
         if (anchorRow < 0) {
             anchorRow = currentRow
             listView.anchorUuid = listView.currentUuid
@@ -724,10 +822,40 @@ Rectangle {
         listView.anchorIndex = anchorRow
     }
 
-    function targetIndexForPoint(x, y) {
-        if (listView.count === 0 || !modListModel || modListModel.activeCount <= 0)
+    // Row a dropped mod should occupy: before the hovered row when the pointer
+    // is in its upper half, after it otherwise.
+    // Row checkboxes and keyboard toggles: the injected workspace controller
+    // takes proxy rows, the legacy panel takes an int row.
+    function toggleCheckAt(index) {
+        if (root.controller)
+            root.controller.toggleRow(index)
+        else
+            root.panel.toggleCheck(index)
+    }
+
+    function toggleCheckedRows(rows) {
+        if (root.controller)
+            root.controller.toggleChecked(rows)
+        else
+            root.panel.toggleChecked(rows)
+    }
+
+    function insertionRowForY(y) {
+        if (!root.proxy || root.proxy.activeCount <= 0)
             return -1
-        var maxActiveTarget = modListModel.activeCount - 1
+        var contentY = y + listView.contentY
+        var row = listView.indexAt(listView.width / 2, contentY)
+        if (row < 0)
+            return contentY <= 0 ? 0 : Math.min(root.proxy.activeCount, listView.count)
+        var rowItem = listView.itemAtIndex(row)
+        var past = rowItem ? contentY > rowItem.y + rowItem.height / 2 : false
+        return Math.max(0, Math.min(row + (past ? 1 : 0), root.proxy.activeCount))
+    }
+
+    function targetIndexForPoint(x, y) {
+        if (listView.count === 0 || !root.proxy || root.proxy.activeCount <= 0)
+            return -1
+        var maxActiveTarget = root.proxy.activeCount - 1
         var idx = listView.indexAt(x, y)
         if (idx >= 0)
             return Math.max(0, Math.min(idx, maxActiveTarget))

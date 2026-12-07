@@ -11,6 +11,12 @@ PxDialog {
     title: "Manage Tags"
     standardButtons: Dialog.Close
 
+    // Injected by WorkspaceView/ModTree; the fallback keeps OrganizerViewPanel
+    // working until it is retired.
+    property var controller: null
+    readonly property var panel: controller !== null && controller !== undefined
+        ? controller
+        : (typeof organizerPanel !== "undefined" ? organizerPanel : null)
     property var tagRows: []
     property int selectedCount: 0
     function clearInputs() {
@@ -122,7 +128,7 @@ PxDialog {
                             }
                         }
                         Connections {
-                            target: organizerPanel
+                            target: editor.panel
                             function onTagUpdated(id) {
                                 if (id === tagRow.row.id)
                                     tagRow.editing = false
