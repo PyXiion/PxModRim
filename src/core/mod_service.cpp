@@ -67,7 +67,9 @@ ModService::~ModService() {
 
 ModWatcher& ModService::watcher() noexcept { return *m_watcher; }
 
-void ModService::detachWatcherDownloads() { m_watcher->detachDownloads(); }
+void ModService::setWatcherDownloads(DownloadManager* downloads) {
+  m_watcher->setDownloads(downloads);
+}
 
 void ModService::resetProviders(providers::ProviderList providers) {
   m_providers = std::move(providers);

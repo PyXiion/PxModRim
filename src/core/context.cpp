@@ -35,7 +35,7 @@ CoreContext::~CoreContext() {
   // The plugin registry (and its DownloadManager) dies before the services, so
   // the watcher must stop listening to it while both are still alive.
   if (m_modService) {
-    m_modService->detachWatcherDownloads();
+    m_modService->setWatcherDownloads(nullptr);
   }
 }
 
@@ -226,7 +226,17 @@ void CoreContext::closeSync() {
 }
 
 void CoreContext::registerPlugin(std::unique_ptr<Plugin> plugin) {
+  // Replacing the downloads manager destroys the previous instance, so the
+  // watcher must stop listening before that happens and bind to the new one.
+  const bool replacesDownloads =
+      m_modService && plugin->name() == kDownloadsManagerName;
+  if (replacesDownloads) {
+    m_modService->setWatcherDownloads(nullptr);
+  }
   m_plugins.registerPlugin(std::move(plugin));
+  if (replacesDownloads) {
+    m_modService->setWatcherDownloads(&downloads());
+  }
 }
 
 }  // namespace px::modrim

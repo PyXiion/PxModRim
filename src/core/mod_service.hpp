@@ -21,6 +21,7 @@
 namespace px::modrim {
 
 class CoreContext;
+class DownloadManager;
 class ModWatcher;
 
 // Progress of a running reload, for the header progress bar. An empty `text`
@@ -50,8 +51,9 @@ class ModService {
 
   // The watcher that turns external filesystem changes into reloads.
   ModWatcher& watcher() noexcept;
-  // Detaches the watcher from the download manager before the manager dies.
-  void detachWatcherDownloads();
+  // Rebinds the watcher to the current download manager; `nullptr` detaches
+  // before the previous manager dies.
+  void setWatcherDownloads(DownloadManager* downloads);
 
   // Replaces the provider set.
   void resetProviders(providers::ProviderList providers);

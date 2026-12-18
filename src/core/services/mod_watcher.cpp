@@ -27,7 +27,7 @@ QString normalizedDirectory(const QString& path) {
 
 ModWatcher::ModWatcher(PathConfig paths, DownloadManager* downloads,
                        int debounceMs, QObject* parent)
-    : QObject(parent), m_paths(std::move(paths)), m_downloads(downloads) {
+    : QObject(parent), m_paths(std::move(paths)) {
   m_modsDebounce.setSingleShot(true);
   m_configDebounce.setSingleShot(true);
   connect(&m_modsDebounce, &QTimer::timeout, this,
@@ -43,26 +43,26 @@ ModWatcher::ModWatcher(PathConfig paths, DownloadManager* downloads,
               m_modsDebounce.start();
             }
           });
-  if (m_downloads) {
-    m_busyChangedId = m_downloads->busyChanged.connect([this](bool busy) {
-      if (!busy && m_modChangePending && !isDownloading()) {
-        m_modChangePending = false;
-        emit modDirectoriesChanged();
-      }
-    });
-  }
+  setDownloads(downloads);
   setDebounceInterval(debounceMs);
   refreshWatches();
 }
 
-ModWatcher::~ModWatcher() { detachDownloads(); }
+ModWatcher::~ModWatcher() { setDownloads(nullptr); }
 
-void ModWatcher::detachDownloads() {
+void ModWatcher::setDownloads(DownloadManager* downloads) {
   if (m_downloads && m_busyChangedId != 0) {
     m_downloads->busyChanged.disconnect(m_busyChangedId);
   }
-  m_downloads = nullptr;
   m_busyChangedId = 0;
+  m_downloads = downloads;
+  if (!m_downloads) return;
+  m_busyChangedId = m_downloads->busyChanged.connect([this](bool busy) {
+    if (!busy && m_modChangePending && !isDownloading()) {
+      m_modChangePending = false;
+      emit modDirectoriesChanged();
+    }
+  });
 }
 
 void ModWatcher::setPaths(const PathConfig& paths) {

@@ -26,8 +26,8 @@ class ModWatcher : public QObject {
  public:
   static constexpr int kDefaultDebounceMs = 400;
 
-  // `downloads` is optional and must outlive the watcher; when set, mod
-  // directory notifications are deferred while a download is running.
+  // `downloads` is optional; when set, mod directory notifications are
+  // deferred while a download is running.
   explicit ModWatcher(PathConfig paths, DownloadManager* downloads = nullptr,
                       int debounceMs = kDefaultDebounceMs,
                       QObject* parent = nullptr);
@@ -39,9 +39,10 @@ class ModWatcher : public QObject {
   void setPaths(const PathConfig& paths);
   const PathConfig& paths() const noexcept { return m_paths; }
   void setDebounceInterval(int ms);
-  // Drops the download manager reference and its busy listener. Call before
-  // the manager dies; safe to call more than once.
-  void detachDownloads();
+  // Switches the download manager reference and its busy listener. Pass
+  // nullptr to detach before the current manager dies; safe to call
+  // repeatedly.
+  void setDownloads(DownloadManager* downloads);
   // Actively watched directories, for diagnostics and tests.
   QStringList watchedDirectories() const;
   bool isDownloading() const;
