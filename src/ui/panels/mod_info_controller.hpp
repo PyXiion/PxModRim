@@ -90,7 +90,6 @@ class ModInfoController final : public QObject, public ModInfoSink {
   Q_INVOKABLE QCoro::QmlTask enableMissingDeps();
   Q_INVOKABLE void openStartupImpact();
   Q_INVOKABLE void openSettings();
-  Q_INVOKABLE void openSortPreview();
   // Rebuilds the health overview and the selected mod after external changes.
   Q_INVOKABLE void refresh();
 
@@ -103,7 +102,6 @@ class ModInfoController final : public QObject, public ModInfoSink {
   void modRequested(const QString& uuid);
   void startupImpactRequested();
   void settingsRequested();
-  void sortPreviewRequested();
 
  private:
   friend class TimeAnalyticsController;

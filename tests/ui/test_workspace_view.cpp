@@ -313,6 +313,17 @@ TEST_CASE("workspace filters apply to both panes", "[ui][workspace]") {
   f.controller->setSearchFilter(QStringLiteral("carol"));
   CHECK(f.controller->searchQuery() == QStringLiteral("carol"));
   f.controller->setSearchFilter(QString());
+
+  // A deleted filter key falls back to "all" and clears the proxy filter.
+  f.controller->filterByKey(QStringLiteral("tag:%1").arg(f.fixTag));
+  REQUIRE(f.controller->filterKey() == QStringLiteral("tag:%1").arg(f.fixTag));
+  QSignalSpy filterChanged(f.controller.get(),
+                           &WorkspaceController::filterChanged);
+  f.controller->deleteTag(f.fixTag);
+  until([&] { return f.controller->filterKey() == QStringLiteral("all"); });
+  CHECK(filterChanged.size() >= 1);
+  CHECK(f.controller->sidebarIndex() == 0);
+  CHECK_FALSE(f.controller->orderModel()->property("isFiltered").toBool());
 }
 
 TEST_CASE("workspace selection drives ModInfo and load order",
@@ -463,8 +474,10 @@ TEST_CASE("workspace rule editor saves through the bridge", "[ui][workspace]") {
   const QVariantMap preview = ready.at(0).at(1).toMap();
   CHECK(preview.value(QStringLiteral("counts")).toList().size() == 1);
 
+  QSignalSpy saved(f.controller.get(), &WorkspaceController::rulesSaved);
   f.controller->saveRules(QVariantList{row});
-  until([&] { return f.organizer->state().rules.size() == 1; });
+  until([&] { return saved.size() == 1; });
+  CHECK(f.organizer->state().rules.size() == 1);
   CHECK(f.controller->ruleRows().size() == 1);
   CHECK(f.controller->editorError().isEmpty());
 }

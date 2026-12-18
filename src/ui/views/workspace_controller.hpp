@@ -11,7 +11,6 @@
 #include <QVariantMap>
 #include <cstdint>
 #include <memory>
-#include <optional>
 
 #include <QCoro/QCoroQmlTask>
 #include <QCoro/QCoroTask>
@@ -265,7 +264,6 @@ class WorkspaceController final : public QmlViewController {
   void focusSearchRequested();
   void settingsRequested();
   void startupImpactRequested();
-  void sortPreviewRequested();
   void rulesSaved();
   void rulesClosed();
   void rulesEditorRequested();
@@ -297,6 +295,7 @@ class WorkspaceController final : public QmlViewController {
   void reloadModels();
   QCoro::Task<void> refreshImpacts();
   void rebuildTree();
+  void resetSidebarIndex();
   void invalidateOrganizer();
   void pruneSelection();
   void savePrefs();
@@ -314,6 +313,7 @@ class WorkspaceController final : public QmlViewController {
   QCoro::Task<void> createFolderFromOp(QString name);
   QCoro::Task<void> moveSelectionOp(qint64 folderId);
   QCoro::Task<void> createTagTask(QString name, QString color);
+  QCoro::Task<void> saveRulesTask(QVariantList rows);
   QCoro::Task<void> saveTag(qint64 id, QString name, QString color);
   QCoro::Task<void> removeTag(qint64 id);
   QCoro::Task<void> setTagAssigned(qint64 id, bool add);

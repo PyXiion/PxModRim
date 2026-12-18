@@ -112,14 +112,13 @@ WorkspaceController::WorkspaceController(CoreContext& ctx, AppContext& app,
           &WorkspaceController::settingsRequested);
   connect(m_modInfo, &ModInfoController::startupImpactRequested, this,
           &WorkspaceController::startupImpactRequested);
-  connect(m_modInfo, &ModInfoController::sortPreviewRequested, this,
-          &WorkspaceController::sortPreviewRequested);
   if (m_grouping != nullptr) {
     m_groupChangedId = connect(
         m_grouping, &WorkspaceGroupingBridge::groupingChanged, this, [this] {
           m_filterModel->refresh(m_ctx.allMods(),
                                  QSet<QString>(m_ctx.activeUuids().cbegin(),
                                                m_ctx.activeUuids().cend()));
+          resetSidebarIndex();
           m_orderProxy->refreshTagFilter();
           m_splitProxy->refreshTagFilter();
           invalidateOrganizer();
@@ -329,10 +328,26 @@ void WorkspaceController::reloadModels() {
                              m_ctx.activeUuids().cend());
   m_filterModel->setProviderColors(m_ctx.modService().providerColors());
   m_filterModel->refresh(m_ctx.allMods(), active);
+  // The refreshed model resets its rows, so the key is the durable selection.
+  resetSidebarIndex();
   refreshImpacts();
   invalidateOrganizer();
   pruneSelection();
   emit stateChanged();
+}
+
+void WorkspaceController::resetSidebarIndex() {
+  const int row = m_filterModel->rowForFilterKey(m_filterKey);
+  if (row < 0) {
+    const int fallback =
+        std::max(0, m_filterModel->rowForFilterKey(QStringLiteral("all")));
+    selectSidebarFilter(fallback);
+    return;
+  }
+  if (row != m_sidebarIndex) {
+    m_sidebarIndex = row;
+    emit filterChanged();
+  }
 }
 
 QCoro::Task<void> WorkspaceController::refreshImpacts() {
@@ -542,7 +557,8 @@ QCoro::Task<void> WorkspaceController::runToggle(QStringList enable,
                    .arg(dependents.size())},
         {QStringLiteral("detail"), promptDetail(names)},
         {QStringLiteral("acceptText"), QStringLiteral("Disable them too")},
-        {QStringLiteral("rejectText"), QStringLiteral("Keep them enabled")},
+        {QStringLiteral("rejectText"), QStringLiteral("Cancel")},
+        {QStringLiteral("extraText"), QStringLiteral("Keep them enabled")},
         {QStringLiteral("variant"), QStringLiteral("warning")}});
     co_return;
   }
@@ -946,7 +962,15 @@ QCoro::QmlTask WorkspaceController::addStandardRules() {
 
 QCoro::QmlTask WorkspaceController::saveRules(const QVariantList& rows) {
   if (m_grouping == nullptr) return done();
-  return m_grouping->saveRules(rows);
+  return saveRulesTask(rows);
+}
+
+QCoro::Task<void> WorkspaceController::saveRulesTask(QVariantList rows) {
+  if (m_grouping == nullptr) co_return;
+  QPointer<WorkspaceController> guard(this);
+  co_await m_grouping->saveRules(rows);
+  if (!guard) co_return;
+  if (m_grouping->lastError().isEmpty()) emit rulesSaved();
 }
 
 QCoro::QmlTask WorkspaceController::requestRulePreview(const QVariantList& rows,
@@ -1072,8 +1096,7 @@ void WorkspaceController::resetOrScrollToMod(const QString& uuid) {
   if (!m_ctx.allMods().contains(uuid)) return;
   if (rowForUuid(uuid) < 0) {
     // Clear every filter so the mod has a row again, then scroll.
-    if (m_filterKey != QLatin1StringView("all") ||
-        m_sidebarIndex != m_filterModel->rowForFilterKey(QStringLiteral("all")))
+    if (m_filterKey != QLatin1StringView("all"))
       filterByKey(QStringLiteral("all"));
     if (!m_searchQuery.isEmpty()) setSearchFilter(QString{});
     if (m_viewMode != QStringLiteral("order") && !organizerReady())

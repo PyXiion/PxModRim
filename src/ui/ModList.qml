@@ -512,7 +512,9 @@ Rectangle {
             Row {
                 visible: root.compactRows
                 x: 92
-                width: parent.width - badgesRow.width - 102
+                // Badges win the right edge when they fit; the name keeps at
+                // least 60px either way.
+                width: Math.max(60, parent.width - badgesRow.width - 102)
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 6
                 clip: true
@@ -568,7 +570,7 @@ Rectangle {
                 }
 
                 PxBadge {
-                    visible: !!model.providerLabel && root.width >= 360
+                    visible: !!model.providerLabel && root.width >= 420
                     anchors.verticalCenter: parent.verticalCenter
                     compact: root.compactRows
                     outlined: true
@@ -578,7 +580,7 @@ Rectangle {
                 }
 
                 PxBadge {
-                    visible: !!model.modVersion && root.width >= 420
+                    visible: !!model.modVersion && root.width >= 520
                     anchors.verticalCenter: parent.verticalCenter
                     compact: root.compactRows
                     text: model.modVersion || ""

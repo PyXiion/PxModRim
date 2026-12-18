@@ -2,8 +2,6 @@
 
 #include <QClipboard>
 #include <QDesktopServices>
-#include <QDir>
-#include <QFileInfo>
 #include <QGuiApplication>
 #include <QUrl>
 #include <algorithm>
@@ -164,13 +162,12 @@ ModInfoController::~ModInfoController() {
 
 QString ModInfoController::previewUrl() const {
   if (m_selectedUuid.isEmpty() || !m_mod) return {};
-  const auto path = m_mod->modPath();
-  if (!path) return {};
-  const QFileInfo preview(
-      QDir(*path).filePath(QStringLiteral("About/Preview.png")));
-  if (!preview.isFile()) return {};
-  return QStringLiteral("image://modpreviews/") +
-         QString::fromUtf8(QUrl::toPercentEncoding(m_selectedUuid));
+  // The provider reads path= and title=; without a path it draws the procedural
+  // banner, so the details pane always has a header image.
+  const QString path = m_mod->modPath().value_or(QString{});
+  return QStringLiteral("image://modpreviews/preview?path=%1&title=%2")
+      .arg(QString::fromUtf8(QUrl::toPercentEncoding(path)),
+           QString::fromUtf8(QUrl::toPercentEncoding(m_mod->name)));
 }
 
 QVariant ModInfoController::startup() const { return m_startup; }
@@ -665,7 +662,5 @@ QCoro::Task<void> ModInfoController::enableMissingDepsTask() {
 void ModInfoController::openStartupImpact() { emit startupImpactRequested(); }
 
 void ModInfoController::openSettings() { emit settingsRequested(); }
-
-void ModInfoController::openSortPreview() { emit sortPreviewRequested(); }
 
 }  // namespace px::modrim

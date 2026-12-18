@@ -51,15 +51,38 @@ Rectangle {
         onActivated: searchField.forceActiveFocus()
     }
 
+    // A stored pane width follows a real handle drag only; transient layout
+    // squeezes must not overwrite the user's preference. Either handle ends a
+    // drag by restarting the timer, which saves both panes (unchanged setters
+    // are no-ops), so the delegate needs no per-handle identity.
+    Timer {
+        id: paneWidthSave
+        interval: 220
+        onTriggered: {
+            if (!root.controller) return
+            root.controller.setSidebarWidth(Math.round(sidebar.width))
+            if (root.infoOpen)
+                root.controller.setInfoWidth(Math.round(infoPane.width))
+        }
+    }
+
     // ── Panes ────────────────────────────────────────
     SplitView {
         id: mainSplit
         anchors.fill: parent
         orientation: Qt.Horizontal
+        // SplitView instantiates this delegate for every handle; the one that
+        // ends a drag restarts the debounced save.
         handle: Rectangle {
-            implicitWidth: 4
             implicitHeight: mainSplit.height
+            implicitWidth: 4
             color: SplitHandle.hovered || SplitHandle.pressed ? Theme.primary : Theme.border
+
+            readonly property bool splitPressed: SplitHandle.pressed
+            onSplitPressedChanged: {
+                if (!splitPressed && root.controller)
+                    paneWidthSave.restart()
+            }
         }
 
         FilterSidebar {
@@ -73,16 +96,6 @@ Rectangle {
             onActivated: (index) => {
                 if (root.controller)
                     root.controller.selectSidebarFilter(index)
-            }
-            onWidthChanged: resizeSave.restart()
-
-            Timer {
-                id: resizeSave
-                interval: 200
-                onTriggered: {
-                    if (root.controller)
-                        root.controller.setSidebarWidth(Math.round(sidebar.width))
-                }
             }
         }
 
@@ -467,17 +480,6 @@ Rectangle {
             SplitView.maximumWidth: root.infoOpen ? 620 : 34
             color: Theme.elevate2
 
-            Timer {
-                id: infoResizeSave
-                interval: 200
-                onTriggered: {
-                    if (root.controller && root.infoOpen)
-                        root.controller.setInfoWidth(Math.round(infoPane.width))
-                }
-            }
-
-            onWidthChanged: if (root.infoOpen) infoResizeSave.restart()
-
             Rectangle {
                 anchors.left: parent.left
                 width: 1
@@ -537,6 +539,7 @@ Rectangle {
 
                 MouseArea {
                     anchors.fill: parent
+                    z: -1
                     onClicked: if (root.controller) root.controller.setInfoCollapsed(false)
                 }
             }
@@ -565,7 +568,14 @@ Rectangle {
         onConfirmed: {
             if (root.controller) root.controller.resolvePrompt(2)
         }
-        onRejected: if (root.controller) root.controller.resolvePrompt(0)
+        onRejected: {
+            if (root.controller)
+                root.controller.resolvePrompt(0)
+        }
+        onExtraChosen: {
+            if (root.controller)
+                root.controller.resolvePrompt(1)
+        }
     }
 
     FolderNameDialog {
@@ -590,16 +600,39 @@ Rectangle {
         controller: root.controller
     }
 
+    function refreshTagEditor() {
+        if (!root.controller)
+            return
+        tagEditor.tagRows = root.controller.tagRows
+        tagEditor.selectedCount = root.controller.selectedTagCount
+        tagEditor.errorMessage = root.controller.editorError
+    }
+
     TagEditor {
         id: tagEditor
         parent: root
         controller: root.controller
+        tagRows: root.controller ? root.controller.tagRows : []
+        selectedCount: root.controller ? root.controller.selectedTagCount : 0
+        errorMessage: root.controller ? root.controller.editorError : ""
         visible: false
+        onCreateRequested: (name, color) => {
+            if (root.controller)
+                root.controller.createTag(name, color)
+        }
+        onUpdateRequested: (id, name, color) => {
+            if (root.controller)
+                root.controller.updateTag(id, name, color)
+        }
+        onDeleteRequested: id => {
+            if (root.controller)
+                root.controller.deleteTag(id)
+        }
+        onAssignmentRequested: (id, add) => {
+            if (root.controller)
+                root.controller.assignTag(id, add)
+        }
     }
-
-    // Dialog data, refreshed from the controller each time it opens.
-    property var tagEditorRows: []
-    property string tagEditorError: ""
 
     StartupImpactDialog {
         id: startupImpact
@@ -624,11 +657,16 @@ Rectangle {
         function onRulesSaved() { ruleEditor.accept() }
         function onRulesClosed() { ruleEditor.closeEditor() }
         function onTagEditorRequested() {
-            tagEditor.tagRows = root.controller.tagRows
-            tagEditor.selectedCount = root.controller.selectedTagCount
-            tagEditor.errorMessage = root.controller.editorError
+            root.refreshTagEditor()
             tagEditor.open()
         }
+        function onTagCreated() {
+            root.refreshTagEditor()
+            tagEditor.clearInputs()
+        }
+        function onTagUpdated() { root.refreshTagEditor() }
+        function onSelectionChanged() { root.refreshTagEditor() }
+        function onOrganizerChanged() { root.refreshTagEditor() }
         function onFolderNameRequested(title, initial, verb) {
             root.openFolderName(title, initial, verb)
         }
@@ -758,13 +796,15 @@ Rectangle {
         function onContextMenuRequested(info) {
             if (!info)
                 return
+            const anchorX = root.width / 2 - 120
+            const anchorY = Math.max(48, root.height / 3)
             if (info.kind === "folder") {
                 folderMenu.info = info
-                folderMenu.popup()
+                folderMenu.popup(root, anchorX, anchorY)
             } else {
                 modMenu.info = info
                 modMenu.uuids = info.uuids || []
-                modMenu.popup()
+                modMenu.popup(root, anchorX, anchorY)
             }
         }
     }
