@@ -30,7 +30,7 @@ struct PluginSelection {
 Result<QSet<QString>> parseDisabledPlugins(const QString& envValue,
                                            const QString& manifestPath);
 
-// Registers core plugins in legacy _app.py order and returns the downloaders
+// Registers core plugins in dependency order and returns the downloaders
 // that came up. `organizerDb` is not owned and must outlive `ctx`.
 QStringList registerCorePlugins(px::modrim::CoreContext& ctx,
                                 px::modrim::ConfigService& config,

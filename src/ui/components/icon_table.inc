@@ -1,4 +1,4 @@
-// Generated once from legacy/pxmodrim/ui/components/icons.py (_ICONS, same order).
+// Icon names mapped to SVG markup in display order.
 // Markup keeps `currentColor`; iconSvg() substitutes the requested color.
 {QLatin1StringView{"thumbs-up"}, QLatin1StringView{R"SVG(<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 10l5-7h2v7h5a2 2 0 0 1 2 2l-2 7a2 2 0 0 1-2 2H7"/><path d="M3 10h4v11H3z"/></svg>)SVG"}},
 {QLatin1StringView{"logo"}, QLatin1StringView{R"SVG(<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5M2 12l10 5 10-5"/></svg>)SVG"}},

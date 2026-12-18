@@ -37,8 +37,7 @@ tests/
 ├── core/        Catch2 → pxcore_tests (mirrors src/core/)
 └── ui/          Catch2 + Qt Test → pxui_tests (shared QApplication in main.cpp)
 packaging/       desktop file, icons, RPM spec, Flatpak manifest, NSIS script
-scripts/         build-inject-js.py
-legacy/          read-only Python reference of the previous implementation
+scripts/         build-inject-js.py, prune-qt-deploy.sh, smoke-package.sh
 ```
 
 **Core must never know about UI.** `pxcore` links only non-GUI Qt modules (Core, Concurrent, Network, Sql) and must not include `ui/` headers. Check both with `grep -rn '#include "ui/' src/core tests/core` and `cmake --preset default --graphviz=build/graph.dot` (the target graph must show no `pxcore` → `Qt6::Gui`/`Quick`/`Widgets` edge). Plugins must not know about layers; layers must not know about plugins.

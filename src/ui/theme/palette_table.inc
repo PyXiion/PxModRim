@@ -1,4 +1,4 @@
-// Generated once from legacy/pxmodrim/ui/theme/palette.py (PALETTE, same order).
+// Palette token names mapped to colors.
 {QLatin1StringView{"ELEVATE_0"}, QLatin1StringView{"#0b0d10"}},
 {QLatin1StringView{"ELEVATE_1"}, QLatin1StringView{"#121418"}},
 {QLatin1StringView{"ELEVATE_2"}, QLatin1StringView{"#1a1d21"}},
