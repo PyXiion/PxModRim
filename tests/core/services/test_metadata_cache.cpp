@@ -333,6 +333,89 @@ CREATE TABLE mod_metadata (
   QSqlDatabase::removeDatabase(connection);
 }
 
+TEST_CASE("foreign payload shape is reparsed and cache refreshed") {
+  EventLoop loop;
+  QTemporaryDir root;
+  REQUIRE(root.isValid());
+  const QString modsRoot = QDir(root.path()).filePath(QStringLiteral("mods"));
+  const QString modDir =
+      createMod(QDir(modsRoot).filePath(QStringLiteral("ModA")), kAboutV1);
+  const QString dbPath = metadataCachePath(root.path());
+  MetadataCache cache(dbPath);
+  FolderModProvider provider(QStringLiteral("local"), QStringLiteral("#2ecc71"),
+                             modsRoot, false);
+
+  const auto initial =
+      runAsync(provider.discover(QStringLiteral("1.5"), nullptr, &cache));
+  REQUIRE(initial.has_value());
+  REQUIRE(initial->contains(modDir));
+  runAsync(cache.close());
+
+  const QString connection = QStringLiteral("foreign-metadata-cache-fixture");
+  {
+    QSqlDatabase db =
+        QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection);
+    db.setDatabaseName(dbPath);
+    REQUIRE(db.open());
+    QSqlQuery query(db);
+    REQUIRE(query.exec(QStringLiteral(R"(
+UPDATE mod_metadata
+SET payload_json = json_set(
+  payload_json,
+  '$.about_rules.dependencies',
+  json_object('x.y', json_object('package_id', 'x.y'))
+))")));
+    REQUIRE(query.prepare(QStringLiteral(
+        "SELECT payload_json FROM mod_metadata WHERE mod_path = ?")));
+    query.addBindValue(normalizePath(modDir));
+    REQUIRE(query.exec());
+    REQUIRE(query.next());
+    const QJsonObject corrupted =
+        QJsonDocument::fromJson(query.value(0).toByteArray()).object();
+    REQUIRE(corrupted.value(QStringLiteral("about_rules"))
+                .toObject()
+                .value(QStringLiteral("dependencies"))
+                .isObject());
+  }
+  QSqlDatabase::removeDatabase(connection);
+
+  for (int pass = 0; pass < 2; ++pass) {
+    const auto discovered =
+        runAsync(provider.discover(QStringLiteral("1.5"), nullptr, &cache));
+    REQUIRE(discovered.has_value());
+    REQUIRE(discovered->contains(modDir));
+    const auto mod =
+        std::dynamic_pointer_cast<AboutXmlMod>((*discovered)[modDir]);
+    REQUIRE(mod != nullptr);
+    REQUIRE(mod->aboutRules.dependencies.size() == 1);
+    CHECK(mod->aboutRules.dependencies[0].packageId.str() ==
+          QStringLiteral("ludeon.rimworld"));
+  }
+
+  const QString readConnection = QStringLiteral("foreign-metadata-reader");
+  {
+    QSqlDatabase db =
+        QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), readConnection);
+    db.setDatabaseName(dbPath);
+    REQUIRE(db.open());
+    QSqlQuery query(db);
+    REQUIRE(
+        query.exec(QStringLiteral("SELECT payload_json FROM mod_metadata")));
+    REQUIRE(query.next());
+    const QJsonObject payload =
+        QJsonDocument::fromJson(query.value(0).toByteArray()).object();
+    const QJsonValue dependencies = payload.value(QStringLiteral("about_rules"))
+                                        .toObject()
+                                        .value(QStringLiteral("dependencies"));
+    REQUIRE(dependencies.isArray());
+    const QJsonArray array = dependencies.toArray();
+    REQUIRE(array.size() == 1);
+    CHECK(array[0].toObject().value(QStringLiteral("package_id")).toString() ==
+          QStringLiteral("ludeon.rimworld"));
+  }
+  QSqlDatabase::removeDatabase(readConnection);
+}
+
 TEST_CASE("pruning removes entries for mods that disappeared") {
   EventLoop loop;
   QTemporaryDir root;
