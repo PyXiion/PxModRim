@@ -52,17 +52,24 @@ Rectangle {
     }
 
     // A stored pane width follows a real handle drag only; transient layout
-    // squeezes must not overwrite the user's preference. Either handle ends a
-    // drag by restarting the timer, which saves both panes (unchanged setters
-    // are no-ops), so the delegate needs no per-handle identity.
+    // squeezes must not overwrite the user's preference. Both handles share
+    // this delegate, so each drag snapshots both panes and the timer saves
+    // only the pane whose width actually changed.
+    property real dragStartSidebarWidth: 0
+    property real dragStartInfoWidth: 0
+
     Timer {
         id: paneWidthSave
         interval: 220
         onTriggered: {
             if (!root.controller) return
-            root.controller.setSidebarWidth(Math.round(sidebar.width))
-            if (root.infoOpen)
-                root.controller.setInfoWidth(Math.round(infoPane.width))
+            const sidebarNow = Math.round(sidebar.width)
+            const infoNow = Math.round(infoPane.width)
+            if (sidebarNow !== Math.round(root.dragStartSidebarWidth))
+                root.controller.setSidebarWidth(sidebarNow)
+            if (root.infoOpen &&
+                    infoNow !== Math.round(root.dragStartInfoWidth))
+                root.controller.setInfoWidth(infoNow)
         }
     }
 
@@ -80,8 +87,12 @@ Rectangle {
 
             readonly property bool splitPressed: SplitHandle.pressed
             onSplitPressedChanged: {
-                if (!splitPressed && root.controller)
+                if (splitPressed) {
+                    root.dragStartSidebarWidth = sidebar.width
+                    root.dragStartInfoWidth = infoPane.width
+                } else if (root.controller) {
                     paneWidthSave.restart()
+                }
             }
         }
 

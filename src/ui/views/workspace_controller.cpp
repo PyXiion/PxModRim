@@ -997,7 +997,7 @@ QCoro::Task<void> WorkspaceController::createTagTask(QString name,
                                                      QString color) {
   if (m_grouping == nullptr) co_return;
   co_await m_grouping->createTag(std::move(name), std::move(color));
-  emit tagCreated();
+  if (m_grouping->lastError().isEmpty()) emit tagCreated();
 }
 
 QCoro::QmlTask WorkspaceController::updateTag(qint64 id, QString name,
