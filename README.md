@@ -9,7 +9,6 @@
 <p align="center">
   <img src="https://img.shields.io/badge/C%2B%2B-23-blue?logo=cplusplus" alt="C++23" />
   <img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="License: GPL-3.0" />
-  <img src="https://img.shields.io/codacy/grade/f0c8db5021594e89adf514192fa9a205" alt="Codacy grade" />
   <img src="https://img.shields.io/badge/platform-linux%20%7C%20win%20%7C%20macOS-lightgrey" alt="Platforms" />
 </p>
 
