@@ -53,4 +53,4 @@ just run-none     # NoWorkshop
 
 ## License
 
-GPL-3.0-or-later. Portions are derived from [RimSort](https://github.com/RimSort/RimSort) (GPL-3.0); see [NOTICE](NOTICE).
+GPL-3.0-or-later. See [NOTICE](NOTICE).

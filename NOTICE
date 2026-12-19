@@ -13,9 +13,3 @@ GNU General Public License for more details.
 
 You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
-
----
-
-Portions of this software are derived from RimSort
-(https://github.com/RimSort/RimSort), Copyright (C) RimSort contributors,
-which is licensed under the GNU General Public License, version 3.
