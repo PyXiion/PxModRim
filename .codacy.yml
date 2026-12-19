@@ -5,7 +5,11 @@ exclude_paths:
   - "tests/**"
   - "**/qwebchannel.js"
   # SARIF formatting reads reported files as UTF-8; binary artwork is not source.
+  # Java glob `**/*.png` requires a directory, so root-level files need `*.png`.
   - "**/*.png"
+  - "*.png"
   - "**/*.ico"
+  - "*.ico"
   - "**/*.icns"
+  - "*.icns"
   - ".codacy/**"
