@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="src/pxmodrim/ui/assets/logo_nobg_4.svg" alt="PxModRim" width="240">
+  <img src="src/ui/assets/logo_nobg_4.svg" alt="PxModRim" width="240">
 </p>
 
 <p align="center">
@@ -7,9 +7,8 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/python-3.12-blue?logo=python" alt="Python 3.12" />
+  <img src="https://img.shields.io/badge/C%2B%2B-23-blue?logo=cplusplus" alt="C++23" />
   <img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="License: GPL-3.0" />
-  <img src="https://img.shields.io/codacy/grade/f0c8db5021594e89adf514192fa9a205" alt="Codacy grade" />
   <img src="https://img.shields.io/badge/platform-linux%20%7C%20win%20%7C%20macOS-lightgrey" alt="Platforms" />
 </p>
 
@@ -42,19 +41,14 @@ Other formats — portable `.zip` archives, `.deb`, `.rpm`, `.tar.gz`, and Flatp
 - **Flexible game launching:** Launch RimWorld through Steam, directly (including 1.7 Waylith builds), or with custom wrapper commands.
 - **Interface scaling:** Scale the UI from 100% to 250% in Settings. If you set it too large, launch with `--ui-scale 100` (or `PX_UI_SCALE=100`) to reset it for that run.
 
-## Running from source
+## Building from source
 
-Requires Python 3.12 and [uv](https://docs.astral.sh/uv/) (plus [just](https://github.com/casey/just) if you want the task shortcuts, and Node.js if you're building the `SteamWorkshop` injected JS).
-
-```bash
-uv sync --dev
-uv run python -m pxmodrim
-```
-
-Or with `just`:
+Requires a C++23 compiler, CMake 3.24+, Ninja, Qt 6.8+, QCoro 0.13, pugixml, libzip, spdlog, Node.js 22 (for `SteamWorkshop` injected JS), and [just](https://github.com/casey/just); see [`AGENTS.md`](AGENTS.md) for details.
 
 ```bash
-just run
+just run-native   # NativeWorkshop (recommended)
+just run          # SteamWorkshop
+just run-none     # NoWorkshop
 ```
 
 ## License
